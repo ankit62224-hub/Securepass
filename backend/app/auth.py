@@ -172,7 +172,7 @@ def check_rate_limit_exceeded(db: DbSession, email: str) -> bool:
         
     failed_attempts_count = db.query(models.ActivityLog).filter(
         models.ActivityLog.user_id == user.id,
-        models.ActivityLog.action == "login_failed",
+        models.ActivityLog.action.in_(["login_failed", "login_failed_srp"]),
         models.ActivityLog.timestamp >= one_hour_ago
     ).count()
     

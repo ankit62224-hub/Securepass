@@ -132,7 +132,7 @@ class TestSecurePassSecurity(unittest.TestCase):
         S = pow(base, a + u * x, auth.SRP_N)
         S_hex = hex(S)[2:]
         K_hex = auth.sha256_hex(S_hex)
-        M1_hex = auth.sha256_hex(A_hex, BHex=B_hex, KHex=K_hex)
+        M1_hex = auth.sha256_hex(A_hex, B_hex, K_hex)
         expected_M2 = auth.sha256_hex(A_hex, M1_hex, K_hex)
 
         # Send authentication proof M1 to server

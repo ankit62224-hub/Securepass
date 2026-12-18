@@ -2,10 +2,10 @@ import React, { useState, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../utils/api";
-import { 
-  decryptVault, 
-  deriveMasterKey, 
-  computeAuthVerifier, 
+import {
+  decryptVault,
+  deriveMasterKey,
+  computeAuthVerifier,
   encryptVault,
   generateSalt,
   getRawMasterKeyBytes,
@@ -22,13 +22,12 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  
+
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
 
-  // Recovery States
   const [isRecoveryMode, setIsRecoveryMode] = useState(false);
   const [recoveryEmail, setRecoveryEmail] = useState("");
   const [otpCode, setOtpCode] = useState("");
@@ -37,18 +36,16 @@ export default function Login() {
   const [recoveryStep, setRecoveryStep] = useState(1);
   const [recoveryPayload, setRecoveryPayload] = useState(null);
 
-  // Determine redirection target (always fallback to /vault)
   let targetPath = location.state?.from?.pathname || "/vault";
   if (targetPath === "/login" || targetPath === "/register" || targetPath === "/") {
     targetPath = "/vault";
   }
 
-  // Redirect if already logged in and unlocked
   useEffect(() => {
     if (token && !isLocked) {
-      navigate("/vault", { replace: true });
+      navigate(targetPath, { replace: true });
     }
-  }, [token, isLocked, navigate]);
+  }, [token, isLocked, navigate, targetPath]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -57,14 +54,12 @@ export default function Login() {
 
     try {
       if (token && isLocked) {
-        // Unlock mode
         await unlock(password);
-        navigate("/vault", { replace: true });
+        navigate(targetPath, { replace: true });
       } else {
-        // Login mode
         const result = await login(email, password);
         if (result && result.success) {
-          navigate("/vault", { replace: true });
+          navigate(targetPath, { replace: true });
         }
       }
     } catch (err) {
@@ -123,13 +118,13 @@ export default function Login() {
 
     try {
       const oldMK = await decryptMasterKeyWithEmailRecovery(
-        recoveryPayload.encrypted_key_recovery, 
+        recoveryPayload.encrypted_key_recovery,
         recoveryEmail,
         recoveryPayload.salt
       );
 
       const decryptedVaultArray = await decryptVault(
-        recoveryPayload.encrypted_vault, 
+        recoveryPayload.encrypted_vault,
         oldMK
       );
 
@@ -166,33 +161,14 @@ export default function Login() {
     }
   };
 
-  const handleDownloadNewRecoveryCode = () => {
-    if (!newRecoveryCode) return;
-    const element = document.createElement("a");
-    const file = new Blob([
-      `SECUREPASS RECOVERY CODE\n`,
-      `Registered Email: ${recoveryEmail}\n`,
-      `Generated At: ${new Date().toISOString()}\n\n`,
-      `Recovery Code: ${newRecoveryCode}\n\n`,
-      `WARNING: Keep this code safe. Anyone with this code can decrypt and access your passwords if you forget your master password.`
-    ], { type: 'text/plain' });
-    element.href = URL.createObjectURL(file);
-    element.download = `SecurePass-NEW-RecoveryCode-${recoveryEmail}.txt`;
-    document.body.appendChild(element);
-    element.click();
-    document.body.removeChild(element);
-  };
-
   const resetRecovery = () => {
     setIsRecoveryMode(false);
     setRecoveryEmail("");
     setOtpCode("");
-    setRecoveryCode("");
     setNewPassword("");
     setConfirmNewPassword("");
     setRecoveryStep(1);
     setRecoveryPayload(null);
-    setNewRecoveryCode("");
     setError("");
     setInfo("");
   };
@@ -253,7 +229,7 @@ export default function Login() {
                 "Unlock Vault"
               )}
             </button>
-            
+
             <button
               type="button"
               className="btn btn-secondary"
@@ -310,7 +286,7 @@ export default function Login() {
               >
                 {loading ? "Fetching Payload..." : "Initiate Recovery"}
               </button>
-              
+
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -389,7 +365,7 @@ export default function Login() {
               >
                 {loading ? "Decrypting & Updating..." : "Recover Account & Reset Password"}
               </button>
-              
+
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -399,52 +375,6 @@ export default function Login() {
                 Cancel
               </button>
             </form>
-          )}
-
-          {recoveryStep === 3 && (
-            <div>
-              <div className="recovery-box" style={{ background: 'rgba(16, 185, 129, 0.1)', border: '1px solid var(--accent-green, #10B981)', borderRadius: '12px', padding: '1.25rem', marginBottom: '1.25rem' }}>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '600', color: 'var(--text-primary)', marginBottom: '0.5rem' }}>
-                  🎉 Account Successfully Recovered!
-                </h3>
-                <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-                  Here is your <strong>NEW Emergency Recovery Code</strong>. Save this immediately. The old recovery code has been permanently revoked.
-                </p>
-                <div className="recovery-code-display" style={{ background: 'rgba(0,0,0,0.4)', padding: '0.85rem', borderRadius: '8px', fontFamily: 'monospace', fontSize: '0.95rem', wordBreak: 'break-all', textAlign: 'center', border: '1px dashed var(--accent-purple)', color: '#6EE7B7' }}>
-                  {newRecoveryCode}
-                </div>
-                <p style={{ fontSize: '0.75rem', color: '#F87171', fontWeight: 'bold', marginTop: '0.75rem', textAlign: 'center' }}>
-                  ⚠️ Save this key safely. SecurePass cannot retrieve it for you!
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(newRecoveryCode);
-                    setInfo("New recovery code copied to clipboard!");
-                  }}
-                  className="btn btn-secondary"
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                >
-                  📋 Copy New Recovery Code
-                </button>
-                <button
-                  onClick={handleDownloadNewRecoveryCode}
-                  className="btn btn-secondary"
-                  style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}
-                >
-                  💾 Download New Recovery Code (.txt)
-                </button>
-                <button
-                  onClick={resetRecovery}
-                  className="btn btn-primary"
-                  style={{ width: '100%', marginTop: '0.5rem' }}
-                >
-                  Go to Login
-                </button>
-              </div>
-            </div>
           )}
         </div>
       </div>
@@ -460,6 +390,7 @@ export default function Login() {
         </div>
 
         {error && <div className="alert alert-danger">{error}</div>}
+        {info && <div className="alert alert-success">{info}</div>}
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
@@ -479,9 +410,9 @@ export default function Login() {
           <div className="form-group">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label className="form-label" htmlFor="login-password">Master Password</label>
-              <button 
-                type="button" 
-                className="nav-link" 
+              <button
+                type="button"
+                className="nav-link"
                 style={{ background: 'none', border: 'none', fontSize: '0.8rem', padding: 0, textDecoration: 'underline' }}
                 onClick={() => setIsRecoveryMode(true)}
               >
@@ -540,7 +471,7 @@ export default function Login() {
           </span>
         </div>
       </div>
-      
+
       <style>{`
         @keyframes spin {
           0% { transform: rotate(0deg); }

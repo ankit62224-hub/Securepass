@@ -8,12 +8,10 @@ import bcrypt
 from sqlalchemy.orm import Session as DbSession
 from . import models
 
-# JWT configuration
 SECRET_KEY = os.getenv("JWT_SECRET_KEY", "securepass_super_secret_key_change_me_in_production")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60
 
-# SRP-6a 2048-bit MODP Group 14 Constants (RFC 5054)
 SRP_N_HEX = (
     "AC6BDB41324A9A9BF166DE5E1389582FAF72B6651987EE07FC3192943DB56050"
     "A37329CBB4FE29D9C862F2AC7D8725101128093B535D8961353078440A28F27F"
@@ -108,6 +106,9 @@ def verify_srp_proof(email: str, client_A_hex: str, client_M1_hex: str) -> Tuple
     v = session["v"]
     AHex = session["AHex"]
     BHex = session["BHex"]
+
+    if client_A_hex.lower() != AHex.lower():
+        return False, None
     
     u_hex = sha256_hex(AHex, BHex)
     u = int(u_hex, 16)
@@ -140,7 +141,7 @@ def verify_verifier(plain_verifier: str, hashed_verifier: str) -> bool:
     try:
         if hashed_verifier.startswith("$2b$") or hashed_verifier.startswith("$2a$"):
             return bcrypt.checkpw(plain_verifier.encode('utf-8'), hashed_verifier.encode('utf-8'))
-        return plain_verifier == hashed_verifier
+        return plain_verifier.lower() == hashed_verifier.lower()
     except Exception:
         return False
 
@@ -178,7 +179,6 @@ def check_rate_limit_exceeded(db: DbSession, email: str) -> bool:
     
     return failed_attempts_count >= 5
 
-# Recovery OTP Storage (in-memory store with 10-min expiration)
 RECOVERY_OTP_STORE: Dict[str, dict] = {}
 
 def generate_recovery_otp(email: str) -> str:
@@ -193,7 +193,6 @@ def generate_recovery_otp(email: str) -> str:
     
     print(f"\n[SECUREPASS SECURITY LOG] 🔑 Emergency Recovery OTP for '{email_clean}': {otp_code} (Expires in 10 mins)\n")
     
-    # Send actual Gmail email if SMTP environment variables are configured
     smtp_email = os.getenv("SMTP_EMAIL", "").strip()
     smtp_password = os.getenv("SMTP_PASSWORD", "").strip()
     

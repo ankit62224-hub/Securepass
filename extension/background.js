@@ -10,22 +10,31 @@ const SAFE_DOMAINS_WHITELIST = [
   "whatsapp.com", "whatsapp.net", "web.whatsapp.com", "meta.com", "messenger.com"
 ];
 
-// Helper: Scan URL against SecurePass AI Phishing Backend
+function isWhitelistedUrl(url) {
+  if (!url || !url.startsWith("http")) return true;
+  const lowerUrl = url.toLowerCase();
+  if (lowerUrl.includes("sp_bypass_phishing=true") || lowerUrl.includes("warning.html")) {
+    return true;
+  }
+  try {
+    const parsed = new URL(url);
+    const hostname = parsed.hostname.toLowerCase().replace(/^www\./, "");
+    if (hostname === "localhost" || hostname === "127.0.0.1" || hostname === "securepass.com" || hostname.endsWith(".securepass.com")) {
+      return true;
+    }
+    return SAFE_DOMAINS_WHITELIST.some(d => hostname === d || hostname.endsWith("." + d));
+  } catch {
+    return false;
+  }
+}
+
 async function scanUrlWithAi(url) {
   if (!url || !url.startsWith("http")) return { is_safe: true, prediction: "good" };
-  
-  const lowerUrl = url.toLowerCase();
 
-  // Ignore search engines, trusted domains, internal pages & SecurePass app itself
-  if (SAFE_DOMAINS_WHITELIST.some(d => lowerUrl.includes(d)) ||
-      lowerUrl.includes("localhost") || 
-      lowerUrl.includes("securepass.com") ||
-      lowerUrl.includes("sp_bypass_phishing=true") ||
-      lowerUrl.includes("warning.html")) {
+  if (isWhitelistedUrl(url)) {
     return { is_safe: true, prediction: "good" };
   }
 
-  // Check cache first
   if (scannedUrlCache.has(url)) {
     return scannedUrlCache.get(url);
   }
@@ -47,19 +56,10 @@ async function scanUrlWithAi(url) {
   return { is_safe: true, prediction: "good" };
 }
 
-// Automatically scan active tab URLs when user navigates
 chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   const url = changeInfo.url || tab.url;
   if (url && url.startsWith("http")) {
-
-    const lowerUrl = url.toLowerCase();
-
-    // Ignore search engines, trusted domains, warning page, bypass links & SecurePass web app
-    if (SAFE_DOMAINS_WHITELIST.some(d => lowerUrl.includes(d)) ||
-        lowerUrl.includes("localhost") || 
-        lowerUrl.includes("securepass.com") || 
-        lowerUrl.includes("sp_bypass_phishing=true") || 
-        lowerUrl.includes("warning.html")) {
+    if (isWhitelistedUrl(url)) {
       return;
     }
 
@@ -69,29 +69,26 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       if (scanResult && (!scanResult.is_safe || scanResult.prediction === "bad" || scanResult.prediction === "phishing")) {
         console.warn("⚠️ SECUREPASS AI PHISHING DETECTED:", url, scanResult);
 
-        // 1. Show Native OS/Browser Notification
         if (chrome.notifications) {
           try {
             chrome.notifications.create(`phishing-${tabId}-${Date.now()}`, {
               type: "basic",
-              iconUrl: "icon.svg",
+              iconUrl: "icon128.png",
               title: "🚨 SECUREPASS AI: PHISHING BLOCKED",
               message: `Blocked dangerous phishing site: ${new URL(url).hostname}!`,
               priority: 2
             });
-          } catch (e) {}
+          } catch {}
         }
 
-        // 2. Redirect tab directly to extension warning page!
         const warningUrl = chrome.runtime.getURL("warning.html?url=" + encodeURIComponent(url));
         chrome.tabs.update(tabId, { url: warningUrl }).catch(err => console.log("Tab update err:", err));
 
-        // 3. Log threat in SecurePass app if connected
         if (securepassTabId) {
           chrome.tabs.sendMessage(securepassTabId, {
             type: "REQ_LOG_ACTION",
             action: "ai_url_scanned_phishing"
-          }).catch(() => {});
+          }).catch(() => { });
         }
       }
     } catch (e) {
@@ -100,11 +97,9 @@ chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
   }
 });
 
-// Listen for messages from content scripts and popup
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   console.log("Background received message:", message);
 
-  // 1. Web App Content Script registers the SecurePass Tab
   if (message.type === "SECUREPASS_REGISTER_TAB") {
     securepassTabId = sender.tab.id;
     console.log("SecurePass Web Tab registered with ID:", securepassTabId);
@@ -112,15 +107,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // 1b. Content Script requests URL Phishing scan
   if (message.type === "CHECK_URL_PHISHING") {
     scanUrlWithAi(message.url).then(data => {
       sendResponse({ result: data, isPhishing: !data.is_safe || data.prediction === "bad" });
     });
-    return true; // async
+    return true;
   }
 
-  // 2. Regular Content Script requests credentials for a domain
   if (message.type === "GET_CREDENTIALS") {
     const tabUrl = sender.tab ? sender.tab.url : "";
     scanUrlWithAi(tabUrl).then(scanRes => {
@@ -131,74 +124,63 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             type: "AUTOFILL_CREDENTIALS",
             data: null,
             error: "Phishing site detected. Password vault access blocked for safety."
-          });
+          }).catch(() => {});
         }
         return;
       }
-      if (!securepassTabId) {
-        findSecurePassTab().then(tabId => {
-          if (tabId) {
-            securepassTabId = tabId;
-            queryWebTabForCredentials(message.domain, sender.tab.id);
-          } else {
-            chrome.tabs.sendMessage(sender.tab.id, { 
-              type: "AUTOFILL_CREDENTIALS", 
-              data: null, 
-              error: "SecurePass web app dashboard is not open. Please open and unlock it." 
-            });
+      if (sender.tab && sender.tab.id) {
+        sendToSecurePassTab({
+          type: "REQ_CREDENTIALS",
+          domain: message.domain,
+          requesterTabId: sender.tab.id
+        }).then((sent) => {
+          if (!sent) {
+            chrome.tabs.sendMessage(sender.tab.id, {
+              type: "AUTOFILL_CREDENTIALS",
+              data: null,
+              error: "SecurePass web app dashboard is not open. Please open and unlock it."
+            }).catch(() => {});
           }
         });
-      } else {
-        queryWebTabForCredentials(message.domain, sender.tab.id);
       }
     });
     sendResponse({ status: "searching" });
     return true;
   }
 
-  // 3. Web App relays decrypted credentials back to background
   if (message.type === "RELAY_CREDENTIALS") {
     const { requesterTabId, credentials, allLogins } = message;
     if (requesterTabId) {
-      chrome.tabs.sendMessage(requesterTabId, { 
-        type: "AUTOFILL_CREDENTIALS", 
+      chrome.tabs.sendMessage(requesterTabId, {
+        type: "AUTOFILL_CREDENTIALS",
         data: credentials,
         allLogins: allLogins
-      });
+      }).catch(() => {});
     }
     sendResponse({ success: true });
     return true;
   }
 
-  // 4. Regular Content Script wants to save credentials
   if (message.type === "SAVE_CREDENTIALS") {
-    if (securepassTabId) {
-      chrome.tabs.sendMessage(securepassTabId, {
-        type: "REQ_SAVE_CREDENTIALS",
-        credentials: message.credentials
-      });
-      sendResponse({ success: true });
-    } else {
-      sendResponse({ error: "SecurePass web app not connected" });
-    }
+    sendToSecurePassTab({
+      type: "REQ_SAVE_CREDENTIALS",
+      credentials: message.credentials
+    }).then((sent) => {
+      sendResponse(sent ? { success: true } : { error: "SecurePass web app not connected" });
+    });
     return true;
   }
 
-  // 4b. Popup wants to save action log
   if (message.type === "SAVE_CREDENTIALS_LOG") {
-    if (securepassTabId) {
-      chrome.tabs.sendMessage(securepassTabId, {
-        type: "REQ_LOG_ACTION",
-        action: message.action
-      });
-      sendResponse({ success: true });
-    } else {
-      sendResponse({ error: "SecurePass web app not connected" });
-    }
+    sendToSecurePassTab({
+      type: "REQ_LOG_ACTION",
+      action: message.action
+    }).then((sent) => {
+      sendResponse(sent ? { success: true } : { error: "SecurePass web app not connected" });
+    });
     return true;
   }
 
-  // 5. Popup requests status
   if (message.type === "POPUP_GET_STATUS") {
     chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
       let isPhishing = false;
@@ -220,10 +202,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
       });
     });
-    return true; // async
+    return true;
   }
 
-  // 6. Popup requests credentials list for current domain
   if (message.type === "POPUP_GET_CREDENTIALS") {
     chrome.tabs.query({ active: true, currentWindow: true }, async (tabs) => {
       if (tabs.length > 0 && tabs[0].url) {
@@ -234,16 +215,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             credentials: [],
             isPhishing: true,
             domain: message.domain
-          });
+          }).catch(() => {});
           sendResponse({ status: "phishing_blocked" });
           return;
         }
       }
-      if (securepassTabId) {
-        chrome.tabs.sendMessage(securepassTabId, {
-          type: "REQ_POPUP_CREDENTIALS",
-          domain: message.domain
-        });
+      const sent = await sendToSecurePassTab({
+        type: "REQ_POPUP_CREDENTIALS",
+        domain: message.domain
+      });
+      if (sent) {
         sendResponse({ status: "requested" });
       } else {
         sendResponse({ error: "SecurePass web app not connected" });
@@ -252,29 +233,37 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  // 7. Web App relays credentials list back for the popup
   if (message.type === "RELAY_POPUP_CREDENTIALS") {
     chrome.runtime.sendMessage({
       type: "POPUP_CREDENTIALS_RESULT",
       credentials: message.credentials
-    });
+    }).catch(() => {});
     sendResponse({ success: true });
     return true;
   }
 });
 
-// Helper: Query the SecurePass Web App tab for a domain's credentials
-function queryWebTabForCredentials(domain, requesterTabId) {
+async function sendToSecurePassTab(payload) {
   if (securepassTabId) {
-    chrome.tabs.sendMessage(securepassTabId, {
-      type: "REQ_CREDENTIALS",
-      domain,
-      requesterTabId
-    });
+    try {
+      await chrome.tabs.sendMessage(securepassTabId, payload);
+      return true;
+    } catch {
+      securepassTabId = null;
+    }
+  }
+  const tabId = await findSecurePassTab();
+  if (!tabId) return false;
+  securepassTabId = tabId;
+  try {
+    await chrome.tabs.sendMessage(securepassTabId, payload);
+    return true;
+  } catch {
+    securepassTabId = null;
+    return false;
   }
 }
 
-// Helper: Find active SecurePass tab
 async function findSecurePassTab() {
   const tabs = await chrome.tabs.query({});
   for (const tab of tabs) {
@@ -285,7 +274,6 @@ async function findSecurePassTab() {
   return null;
 }
 
-// Handle browser action click - open dashboard
-chrome.action?.onClicked?.addListener((tab) => {
+chrome.action?.onClicked?.addListener(() => {
   chrome.tabs.create({ url: "http://localhost:5173/vault" });
 });

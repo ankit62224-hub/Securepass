@@ -1,7 +1,7 @@
-import React, { createContext, useContext, useState, useEffect, useRef } from "react";
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
 import { api } from "../utils/api";
-import { 
-  deriveMasterKey, 
+import {
+  deriveMasterKey,
   getRawMasterKeyBytes,
   benchmarkArgon2Parameters,
   generateSrpVerifier,
@@ -11,29 +11,28 @@ import {
   decryptVault, 
   generateSalt, 
   encryptVault, 
-  generateRecoveryCode, 
-  encryptMasterKeyWithRecoveryCode,
-  encryptMasterKeyWithEmailRecovery,
-  decryptMasterKeyWithEmailRecovery
+  encryptMasterKeyWithEmailRecovery
 } from "../utils/crypto";
 
 const AuthContext = createContext(null);
 
 function setCookie(name, value, maxAgeSeconds) {
-  document.cookie = `${name}=${value}; path=/; max-age=${maxAgeSeconds}; Secure; SameSite=Strict`;
+  const secureFlag = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=${encodeURIComponent(value)}; path=/; max-age=${maxAgeSeconds}; SameSite=Strict${secureFlag}`;
 }
 
 function getCookie(name) {
   const matches = document.cookie.match(
     new RegExp(
-      "(?:^|; )" + name.replace(/([\.$?*|{}\(\)\[\]\\\/\+^])/g, "\\$1") + "=([^;]*)"
+      "(?:^|; )" + name.replace(/([.$?*|{}()[\]\\/+^])/g, "\\$1") + "=([^;]*)"
     )
   );
   return matches ? decodeURIComponent(matches[1]) : undefined;
 }
 
 function eraseCookie(name) {
-  document.cookie = `${name}=; path=/; max-age=-1; Secure; SameSite=Strict`;
+  const secureFlag = window.location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=; path=/; max-age=-1; SameSite=Strict${secureFlag}`;
 }
 
 export function AuthProvider({ children }) {
@@ -47,14 +46,37 @@ export function AuthProvider({ children }) {
   const [autoLogoutTime, setAutoLogoutTime] = useState(15);
   const inactivityTimer = useRef(null);
 
-  const resetInactivityTimer = () => {
+  const clearSessionState = useCallback(() => {
+    setToken(null);
+    setUser(null);
+    setMasterKey(null);
+    setEncryptedVault(null);
+    setDecryptedVault(null);
+    setIsLocked(true);
+
+    eraseCookie("securepass_session");
+    eraseCookie("securepass_email");
+  }, []);
+
+  const logout = useCallback(async () => {
+    if (token) {
+      try {
+        await api.logout(token);
+      } catch {
+      }
+    }
+
+    clearSessionState();
+  }, [token, clearSessionState]);
+
+  const resetInactivityTimer = useCallback(() => {
     if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
     if (token) {
       inactivityTimer.current = setTimeout(() => {
         logout();
       }, autoLogoutTime * 60 * 1000);
     }
-  };
+  }, [token, autoLogoutTime, logout]);
 
   useEffect(() => {
     const events = ["mousemove", "keydown", "click", "scroll"];
@@ -71,27 +93,27 @@ export function AuthProvider({ children }) {
       events.forEach(event => window.removeEventListener(event, handleActivity));
       if (inactivityTimer.current) clearTimeout(inactivityTimer.current);
     };
-  }, [token, autoLogoutTime]);
+  }, [token, resetInactivityTimer]);
 
   useEffect(() => {
     const initializeSession = async () => {
       const savedToken = getCookie("securepass_session");
       const savedEmail = getCookie("securepass_email");
-      
+
       if (savedToken && savedEmail) {
         try {
           const vaultRes = await api.getVault(savedToken);
           setToken(savedToken);
           setEncryptedVault(vaultRes.encrypted_vault);
           setIsLocked(true);
-          
+
           try {
             const meRes = await api.getMe(savedToken);
             setUser({ email: meRes.email, is_admin: meRes.is_admin });
-          } catch (e) {
+          } catch {
             setUser({ email: savedEmail, is_admin: false });
           }
-        } catch (err) {
+        } catch {
           eraseCookie("securepass_session");
           eraseCookie("securepass_email");
         }
@@ -110,25 +132,25 @@ export function AuthProvider({ children }) {
           email: meRes.email,
           is_admin: meRes.is_admin
         }));
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }, [token]);
 
   const register = async (email, password) => {
     const kdfParams = await benchmarkArgon2Parameters(300);
     const salt = generateSalt();
-    
+
     const mk = await deriveMasterKey(password, salt, kdfParams);
     const mkBytes = await getRawMasterKeyBytes(mk);
-    
+
     const srpVerifier = await generateSrpVerifier(salt, mkBytes);
-    
+
     const emptyVault = [];
     const encryptedEmptyVault = await encryptVault(emptyVault, mk);
-    
+
     const encryptedMKRecovery = await encryptMasterKeyWithEmailRecovery(mk, email, salt);
     const recoveryHash = await computeAuthVerifier(mk);
-    
+
     await api.register({
       email,
       salt,
@@ -147,7 +169,7 @@ export function AuthProvider({ children }) {
     try {
       const meRes = await api.getMe(authToken);
       return { email: meRes.email, is_admin: meRes.is_admin };
-    } catch (e) {
+    } catch {
       return { email: defaultEmail, is_admin: false };
     }
   };
@@ -158,8 +180,7 @@ export function AuthProvider({ children }) {
       const { aHex, AHex } = generateSrpClientEphemeral();
       const challengeRes = await api.srpChallenge(email, AHex);
       const { salt, server_B, kdf_type, kdf_params } = challengeRes;
-      
-      // Fallback for legacy accounts created prior to SRP-6a update
+
       if (!server_B || kdf_type === "pbkdf2") {
         const mk = await deriveMasterKey(password, salt, null);
         const legacyVerifier = await computeAuthVerifier(mk);
@@ -171,7 +192,7 @@ export function AuthProvider({ children }) {
         setUser(userDetails);
         setMasterKey(mk);
         setEncryptedVault(res.encrypted_vault);
-        
+
         const decrypted = await decryptVault(res.encrypted_vault, mk);
         setDecryptedVault(decrypted);
         setIsLocked(false);
@@ -181,10 +202,9 @@ export function AuthProvider({ children }) {
         return { success: true };
       }
 
-      // Modern Argon2id + SRP-6a Zero-Knowledge Flow
       const mk = await deriveMasterKey(password, salt, kdf_params);
       const mkBytes = await getRawMasterKeyBytes(mk);
-      
+
       const { M1Hex, M2Hex } = await computeSrpClientProof(salt, AHex, server_B, aHex, mkBytes);
       const authRes = await api.srpAuthenticate(email, AHex, M1Hex);
 
@@ -198,14 +218,14 @@ export function AuthProvider({ children }) {
       setUser(userDetails);
       setMasterKey(mk);
       setEncryptedVault(authRes.encrypted_vault);
-      
+
       const decrypted = await decryptVault(authRes.encrypted_vault, mk);
       setDecryptedVault(decrypted);
       setIsLocked(false);
 
       setCookie("securepass_session", authRes.access_token, 3600);
       setCookie("securepass_email", email, 3600);
-      
+
       return { success: true };
     } finally {
       setLoading(false);
@@ -218,7 +238,7 @@ export function AuthProvider({ children }) {
     try {
       const preloginRes = await api.prelogin({ email: user.email });
       const mk = await deriveMasterKey(password, preloginRes.salt, preloginRes.kdf_params);
-      
+
       const decrypted = await decryptVault(encryptedVault, mk);
       setMasterKey(mk);
       setDecryptedVault(decrypted);
@@ -227,7 +247,7 @@ export function AuthProvider({ children }) {
       const userDetails = await fetchUserDetails(token, user.email);
       setUser(userDetails);
       return true;
-    } catch (err) {
+    } catch {
       throw new Error("Incorrect master password");
     } finally {
       setLoading(false);
@@ -240,38 +260,19 @@ export function AuthProvider({ children }) {
     setIsLocked(true);
   };
 
-  const logout = async () => {
-    if (token) {
-      try {
-        await api.logout(token);
-      } catch (e) {
-      }
-    }
-    
-    setToken(null);
-    setUser(null);
-    setMasterKey(null);
-    setEncryptedVault(null);
-    setDecryptedVault(null);
-    setIsLocked(true);
-    
-    eraseCookie("securepass_session");
-    eraseCookie("securepass_email");
-  };
-
-  const syncVault = async (newVault) => {
+  const syncVault = useCallback(async (newVault) => {
     if (!token || !masterKey) throw new Error("Vault is locked or unauthorized");
     try {
       const encrypted = await encryptVault(newVault, masterKey);
       await api.updateVault(token, encrypted);
       setEncryptedVault(encrypted);
       setDecryptedVault(newVault);
-      
+
       window.postMessage({ type: "SECUREPASS_VAULT_UPDATED" }, "*");
     } catch (err) {
       throw new Error("Failed to synchronize vault: " + err.message);
     }
-  };
+  }, [token, masterKey]);
 
   const changeMasterPassword = async (currentPassword, newPassword) => {
     if (!token || !masterKey || !decryptedVault) throw new Error("Vault is locked");
@@ -280,8 +281,10 @@ export function AuthProvider({ children }) {
       const preloginRes = await api.prelogin({ email: user.email });
       const currentMK = await deriveMasterKey(currentPassword, preloginRes.salt, preloginRes.kdf_params);
       const currentMKBytes = await getRawMasterKeyBytes(currentMK);
-      const currentVerifier = await generateSrpVerifier(preloginRes.salt, currentMKBytes);
-      
+      const currentVerifier = preloginRes.kdf_type === "pbkdf2"
+        ? await computeAuthVerifier(currentMK)
+        : await generateSrpVerifier(preloginRes.salt, currentMKBytes);
+
       const kdfParams = await benchmarkArgon2Parameters(300);
       const newSalt = generateSalt();
       const newMK = await deriveMasterKey(newPassword, newSalt, kdfParams);
@@ -302,8 +305,7 @@ export function AuthProvider({ children }) {
         new_recovery_codes_hash: recoveryHash
       });
 
-      setMasterKey(newMK);
-      setEncryptedVault(newEncryptedVault);
+      clearSessionState();
       return { success: true };
     } finally {
       setLoading(false);
@@ -311,27 +313,31 @@ export function AuthProvider({ children }) {
   };
 
   useEffect(() => {
+    const matchDomainLogins = (vault, domainInput) => {
+      const rawDomain = (domainInput || "").toLowerCase().replace(/^www\./, "");
+      const domainBase = rawDomain.split(".")[0];
+      const allLogins = vault.filter(c => (c.category === "Logins" || c.password) && (c.username || c.password));
+      const matches = allLogins.filter(c => {
+        const cleanUrl = (c.url || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "");
+        const itemDomain = cleanUrl.split("/")[0].split(":")[0];
+        const itemName = (c.name || c.title || "").toLowerCase();
+
+        return (
+          (itemDomain && rawDomain && (itemDomain.includes(rawDomain) || rawDomain.includes(itemDomain))) ||
+          (cleanUrl && rawDomain && cleanUrl.includes(rawDomain)) ||
+          (domainBase.length > 2 && itemName.includes(domainBase)) ||
+          (domainBase.length > 2 && (c.url || "").toLowerCase().includes(domainBase))
+        );
+      });
+      return { matches, allLogins };
+    };
+
     const handleMessage = async (event) => {
-      if (!event.data || !event.data.type) return;
+      if (event.source !== window || !event.data || !event.data.type) return;
 
       if (event.data.type === "SECUREPASS_GET_CREDENTIALS") {
         if (decryptedVault) {
-          const rawDomain = (event.data.domain || "").toLowerCase().replace(/^www\./, "");
-          const domainBase = rawDomain.split('.')[0];
-          
-          const allLogins = decryptedVault.filter(c => (c.category === "Logins" || c.password) && (c.username || c.password));
-          const matches = allLogins.filter(c => {
-            const cleanUrl = (c.url || "").toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "");
-            const itemDomain = cleanUrl.split("/")[0].split(":")[0];
-            const itemName = (c.name || c.title || "").toLowerCase();
-
-            return (
-              (itemDomain && (itemDomain.includes(rawDomain) || rawDomain.includes(itemDomain))) ||
-              (cleanUrl && cleanUrl.includes(rawDomain)) ||
-              (domainBase.length > 2 && itemName.includes(domainBase)) ||
-              (domainBase.length > 2 && (c.url || "").toLowerCase().includes(domainBase))
-            );
-          });
+          const { matches, allLogins } = matchDomainLogins(decryptedVault, event.data.domain);
 
           window.postMessage({
             type: "SECUREPASS_CREDENTIALS",
@@ -374,8 +380,7 @@ export function AuthProvider({ children }) {
 
       if (event.data.type === "SECUREPASS_GET_POPUP_CREDENTIALS") {
         if (decryptedVault) {
-          const domain = event.data.domain;
-          const matches = decryptedVault.filter(c => c.url && c.url.includes(domain));
+          const { matches } = matchDomainLogins(decryptedVault, event.data.domain);
           window.postMessage({
             type: "SECUREPASS_POPUP_CREDENTIALS",
             data: matches
@@ -392,7 +397,7 @@ export function AuthProvider({ children }) {
         if (token) {
           try {
             await api.createLog(token, event.data.action);
-          } catch (e) {
+          } catch {
           }
         }
       }
@@ -400,7 +405,7 @@ export function AuthProvider({ children }) {
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [decryptedVault]);
+  }, [decryptedVault, token, syncVault]);
 
   return (
     <AuthContext.Provider

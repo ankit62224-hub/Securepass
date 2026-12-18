@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../utils/api";
 import { useNavigate } from "react-router-dom";
@@ -7,37 +7,42 @@ export default function Settings() {
   const { token, logout, changeMasterPassword, decryptedVault, user } = useAuth();
   const navigate = useNavigate();
 
-  // Change Password States
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [pwdError, setPwdError] = useState("");
   const [pwdSuccess, setPwdSuccess] = useState("");
-  const [newRecoveryCode, setNewRecoveryCode] = useState("");
 
-  useEffect(() => {
-    if (user?.is_admin) {
-      fetchLogs();
-    }
-  }, [user]);
+  const [exportWarning, setExportWarning] = useState(false);
+  const [logs, setLogs] = useState([]);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [deleteEmailConfirm, setDeleteEmailConfirm] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [toastMessage, setToastMessage] = useState("");
 
-  const showToast = (msg) => {
+  const showToast = useCallback((msg) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(""), 3000);
-  };
+  }, []);
 
-  const fetchLogs = async () => {
+  const fetchLogs = useCallback(async () => {
     if (!token) return;
     setLogsLoading(true);
     try {
       const res = await api.getLogs(token);
       setLogs(res.logs || []);
-    } catch (e) {
+    } catch {
       showToast("Failed to fetch activity logs.");
     } finally {
       setLogsLoading(false);
     }
-  };
+  }, [token, showToast]);
+
+  useEffect(() => {
+    if (user?.is_admin) {
+      fetchLogs();
+    }
+  }, [user, fetchLogs]);
 
 
 
@@ -70,13 +75,12 @@ export default function Settings() {
     }
 
     try {
-      const { recoveryCode } = await changeMasterPassword(currentPassword, newPassword);
-      setNewRecoveryCode(recoveryCode);
-      setPwdSuccess("Master password successfully updated! Save your new recovery code below.");
+      await changeMasterPassword(currentPassword, newPassword);
+      setPwdSuccess("Master password updated! Please log in again with your new password.");
       setCurrentPassword("");
       setNewPassword("");
       setConfirmNewPassword("");
-      fetchLogs();
+      navigate("/login");
     } catch (err) {
       setPwdError(err.message || "Failed to update master password.");
     }
@@ -105,10 +109,10 @@ export default function Settings() {
   const handleExportLogsCSV = () => {
     if (logs.length === 0) return;
     const headers = "Action,Timestamp,IP Address\n";
-    const rows = logs.map(log => 
+    const rows = logs.map(log =>
       `"${log.action}","${new Date(log.timestamp).toLocaleString()}","${log.ip_address || "unknown"}"`
     ).join("\n");
-    
+
     const element = document.createElement("a");
     const file = new Blob([headers + rows], { type: "text/csv" });
     element.href = URL.createObjectURL(file);
@@ -123,20 +127,19 @@ export default function Settings() {
     <div style={{ maxWidth: '800px', margin: '0 auto', padding: '1rem' }}>
       <h1 className="auth-title" style={{ textAlign: 'left', marginBottom: '2rem', fontSize: '2rem' }}>Account Settings</h1>
 
-      {/* 1. Change Master Password Section */}
       <section className="card settings-section">
         <h2 className="settings-section-title">Change Master Password</h2>
-        
+
         {pwdError && <div className="alert alert-danger">{pwdError}</div>}
         {pwdSuccess && <div className="alert alert-success">{pwdSuccess}</div>}
 
         <form onSubmit={handleChangePasswordSubmit}>
           <div className="form-group">
             <label className="form-label" htmlFor="current-master-pwd">Current Master Password</label>
-            <input 
+            <input
               id="current-master-pwd"
-              type="password" 
-              className="form-input" 
+              type="password"
+              className="form-input"
               placeholder="Current password..."
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
@@ -146,10 +149,10 @@ export default function Settings() {
 
           <div className="form-group">
             <label className="form-label" htmlFor="new-master-pwd">New Master Password</label>
-            <input 
+            <input
               id="new-master-pwd"
-              type="password" 
-              className="form-input" 
+              type="password"
+              className="form-input"
               placeholder="New password (min 12 chars)..."
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
@@ -159,10 +162,10 @@ export default function Settings() {
 
           <div className="form-group">
             <label className="form-label" htmlFor="confirm-new-master-pwd">Confirm New Master Password</label>
-            <input 
+            <input
               id="confirm-new-master-pwd"
-              type="password" 
-              className="form-input" 
+              type="password"
+              className="form-input"
               placeholder="Confirm new password..."
               value={confirmNewPassword}
               onChange={(e) => setConfirmNewPassword(e.target.value)}
@@ -178,7 +181,6 @@ export default function Settings() {
 
 
 
-      {/* 3. Export Decrypted Vault Section */}
       <section className="card settings-section">
         <h2 className="settings-section-title">Export Vault</h2>
         <div className="settings-row">
@@ -196,7 +198,6 @@ export default function Settings() {
         </div>
       </section>
 
-      {/* 4. Activity Logs Section (Admins Only) */}
       {user?.is_admin && (
         <section className="card settings-section">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid var(--border-color)', paddingBottom: '0.5rem' }}>
@@ -221,13 +222,12 @@ export default function Settings() {
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.map(log => (
-                    <tr key={log.id}>
+                  {logs.map((log, idx) => (
+                    <tr key={log.id || `${log.timestamp}-${idx}`}>
                       <td>
-                        <span className={`badge ${
-                          log.action.includes("success") || log.action.includes("enabled") ? "badge-success" : 
+                        <span className={`badge ${log.action.includes("success") || log.action.includes("enabled") ? "badge-success" :
                           log.action.includes("failed") || log.action.includes("delete") ? "badge-danger" : "badge-info"
-                        }`}>
+                          }`}>
                           {log.action.replace(/_/g, " ")}
                         </span>
                       </td>
@@ -242,20 +242,19 @@ export default function Settings() {
         </section>
       )}
 
-      {/* 5. Delete Account Section */}
       <section className="card settings-section" style={{ borderColor: 'rgba(239, 68, 68, 0.3)' }}>
         <h2 className="settings-section-title" style={{ color: 'var(--accent-red)' }}>Delete Account</h2>
         {deleteError && <div className="alert alert-danger">{deleteError}</div>}
-        
+
         <form onSubmit={handleDeleteAccountSubmit} className="settings-row">
           <div className="settings-info">
             <span className="settings-title">Danger Zone: Delete Account</span>
             <span className="settings-desc">
               To verify deletion, type your account email (<strong>{user?.email}</strong>) below and submit.
             </span>
-            <input 
-              type="email" 
-              className="form-input" 
+            <input
+              type="email"
+              className="form-input"
               placeholder="Confirm account email..."
               value={deleteEmailConfirm}
               onChange={(e) => setDeleteEmailConfirm(e.target.value)}
@@ -273,7 +272,6 @@ export default function Settings() {
 
 
 
-      {/* Export Confirmation Warning Modal */}
       {exportWarning && (
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '440px' }}>
@@ -283,13 +281,13 @@ export default function Settings() {
                 <svg width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
               </button>
             </div>
-            
+
             <div className="modal-body">
               <p style={{ fontSize: '0.95rem', lineHeight: '1.5', color: 'var(--text-primary)' }}>
-                You are about to export your entire password vault in an unencrypted JSON format. 
+                You are about to export your entire password vault in an unencrypted JSON format.
               </p>
               <p style={{ fontSize: '0.9rem', lineHeight: '1.5', color: 'var(--text-secondary)', marginTop: '0.75rem' }}>
-                Any person or software with access to this file will be able to read all of your usernames, passwords, and secure notes. 
+                Any person or software with access to this file will be able to read all of your usernames, passwords, and secure notes.
               </p>
               <p style={{ fontSize: '0.85rem', color: 'var(--accent-yellow)', fontWeight: 'bold', marginTop: '0.75rem' }}>
                 Are you absolutely sure you want to download this unencrypted file?

@@ -3,7 +3,6 @@ import sys
 import unittest
 from fastapi.testclient import TestClient
 
-# Use test database
 os.environ["DATABASE_URL"] = "sqlite:///./test_admin_securepass.db"
 
 from app.database import Base, engine, SessionLocal
@@ -64,12 +63,10 @@ class TestSecurePassAdmin(unittest.TestCase):
 
     def test_admin_rbac_and_management(self):
         print("\n[Admin Test] 1. Registering first user (Admin) and second user (Standard)...")
-        # First registered user becomes Admin
         self._register_user(self.admin_email)
         admin_obj = self.db.query(models.User).filter(models.User.email == self.admin_email).first()
         self.assertTrue(admin_obj.is_admin, "First registered user should automatically be an admin")
 
-        # Second registered user is standard user
         self._register_user(self.user_email)
         user_obj = self.db.query(models.User).filter(models.User.email == self.user_email).first()
         self.assertFalse(user_obj.is_admin, "Second registered user should be a standard user")
@@ -97,7 +94,6 @@ class TestSecurePassAdmin(unittest.TestCase):
         self.assertEqual(logs_res.status_code, 200)
 
         print("[Admin Test] 4. Testing admin role toggling (Promote/Demote)...")
-        # Promote standard user to admin
         toggle_res = client.put(
             f"/api/admin/users/{user_obj.id}/role",
             json={"is_admin": True},
@@ -108,7 +104,6 @@ class TestSecurePassAdmin(unittest.TestCase):
         self.db.refresh(user_obj)
         self.assertTrue(user_obj.is_admin)
 
-        # Admin cannot remove their own admin privileges
         self_demote = client.put(
             f"/api/admin/users/{admin_obj.id}/role",
             json={"is_admin": False},
@@ -127,7 +122,6 @@ class TestSecurePassAdmin(unittest.TestCase):
         self.db.refresh(user_obj)
         self.assertIsNotNone(user_obj.locked_until)
 
-        # Unlock user
         unlock_res = client.put(
             f"/api/admin/users/{user_obj.id}/lockout",
             json={"locked": False},

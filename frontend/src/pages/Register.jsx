@@ -5,19 +5,16 @@ import { useAuth } from "../context/AuthContext";
 export default function Register() {
   const { register } = useAuth();
   const navigate = useNavigate();
-  
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  
+
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [loading, setLoading] = useState(false);
-  const [recoveryCode, setRecoveryCode] = useState("");
-  const [copied, setCopied] = useState(false);
 
-  // Calculate password strength
   const getPasswordStrength = (pwd) => {
     if (!pwd) return { score: 0, label: "None", color: "#6B7280" };
     let score = 0;
@@ -28,7 +25,6 @@ export default function Register() {
     if (/[0-9]/.test(pwd)) score += 1;
     if (/[^A-Za-z0-9]/.test(pwd)) score += 1;
 
-    // Map score (0-6) to meter
     if (score <= 2) return { score: 20, label: "Weak", color: "#EF4444" };
     if (score <= 4) return { score: 60, label: "Medium", color: "#F59E0B" };
     return { score: 100, label: "Strong", color: "#10B981" };
@@ -40,7 +36,7 @@ export default function Register() {
     e.preventDefault();
     setError("");
     setSuccess("");
-    
+
     if (!email || !password || !confirmPassword) {
       setError("Please fill out all fields.");
       return;
@@ -129,15 +125,15 @@ export default function Register() {
                 )}
               </button>
             </div>
-            
+
             {password && (
               <div className="strength-meter-container">
                 <div className="strength-bar-bg">
-                  <div 
-                    className="strength-bar" 
-                    style={{ 
-                      width: `${strength.score}%`, 
-                      backgroundColor: strength.color 
+                  <div
+                    className="strength-bar"
+                    style={{
+                      width: `${strength.score}%`,
+                      backgroundColor: strength.color
                     }}
                   ></div>
                 </div>
@@ -190,7 +186,7 @@ export default function Register() {
           </span>
         </div>
       </div>
-      
+
       <style>{`
         @keyframes spin {
           0% { transform: rotate(0deg); }

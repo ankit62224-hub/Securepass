@@ -21,7 +21,9 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnProceed = document.getElementById("btn-proceed-unsafe");
   if (btnProceed) {
     btnProceed.onclick = () => {
-      // Append bypass parameter or redirect directly
+      if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
+        return;
+      }
       const separator = targetUrl.includes("?") ? "&" : "?";
       window.location.href = targetUrl + separator + "sp_bypass_phishing=true";
     };

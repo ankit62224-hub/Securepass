@@ -5,7 +5,6 @@ import secrets
 from datetime import datetime, timedelta
 from fastapi.testclient import TestClient
 
-# Set database URL before importing app modules
 os.environ["DATABASE_URL"] = "sqlite:///./test_securepass.db"
 
 from app.database import Base, engine, SessionLocal, get_db
@@ -21,9 +20,7 @@ class TestSecurePassSecurity(unittest.TestCase):
         self.db = SessionLocal()
         
         self.email = "user@testsecurepass.com"
-        self.salt = "a" * 128  # 64-byte hex salt
-        
-        # Simulated SRP-6a verifier (hex integer representation of v = g^x mod N)
+        self.salt = "a" * 128
         self.raw_verifier = "1234567890abcdef1234567890abcdef1234567890abcdef"
         self.kdf_params = {"time_cost": 2, "memory_cost": 32768, "parallelism": 1}
         self.encrypted_vault = "iv_b64_data.ciphertext_b64_data"
@@ -33,6 +30,14 @@ class TestSecurePassSecurity(unittest.TestCase):
     def tearDown(self):
         self.db.close()
         Base.metadata.drop_all(bind=engine)
+
+    @classmethod
+    def tearDownClass(cls):
+        if os.path.exists("./test_securepass.db"):
+            try:
+                os.remove("./test_securepass.db")
+            except OSError:
+                pass
 
     def test_01_user_registration_and_argon2_kdf(self):
         print("\nChecking User Registration & Argon2id KDF...")
@@ -50,7 +55,6 @@ class TestSecurePassSecurity(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertIn("user_id", response.json())
         
-        # Duplicate registration check
         response2 = client.post("/api/auth/register", json=payload)
         self.assertEqual(response2.status_code, 400)
         self.assertIn("already registered", response2.json()["detail"])
@@ -69,13 +73,11 @@ class TestSecurePassSecurity(unittest.TestCase):
             "recovery_codes_hash": self.recovery_codes_hash
         })
 
-        # Salt query for existing user
         response1 = client.post("/api/auth/prelogin", json={"email": self.email})
         self.assertEqual(response1.status_code, 200)
         self.assertEqual(response1.json()["salt"], self.salt)
         self.assertEqual(response1.json()["kdf_type"], "argon2id")
 
-        # Salt query for non-existing user (deterministic fake salt)
         fake_email = "notexists@testsecurepass.com"
         response2 = client.post("/api/auth/prelogin", json={"email": fake_email})
         self.assertEqual(response2.status_code, 200)
@@ -86,13 +88,11 @@ class TestSecurePassSecurity(unittest.TestCase):
 
     def test_03_srp_zero_knowledge_authentication_flow(self):
         print("\nChecking SRP-6a Zero-Knowledge Handshake (Challenge & Authenticate)...")
-        # 1. Compute real SRP verifier v for testing
         x_hex = auth.sha256_hex(self.salt, "test_master_key_bytes_123")
         x = int(x_hex, 16)
         v = pow(auth.SRP_G, x, auth.SRP_N)
         v_hex = hex(v)[2:]
         
-        # Register user with real SRP verifier v
         client.post("/api/auth/register", json={
             "email": self.email,
             "salt": self.salt,
@@ -104,13 +104,11 @@ class TestSecurePassSecurity(unittest.TestCase):
             "recovery_codes_hash": self.recovery_codes_hash
         })
 
-        # 2. Client Step 1: Generate client ephemeral (a, A = g^a mod N)
         a_bytes = secrets.token_bytes(32)
         a = int.from_bytes(a_bytes, "big")
         A = pow(auth.SRP_G, a, auth.SRP_N)
         A_hex = hex(A)[2:]
 
-        # Request SRP challenge from server
         chal_res = client.post("/api/auth/srp/challenge", json={
             "email": self.email,
             "client_A": A_hex
@@ -120,7 +118,6 @@ class TestSecurePassSecurity(unittest.TestCase):
         B_hex = chal_data["server_B"]
         B = int(B_hex, 16)
 
-        # 3. Client Step 2: Compute u = H(A || B), S, K, M1
         u_hex = auth.sha256_hex(A_hex, B_hex)
         u = int(u_hex, 16)
         k = auth.get_srp_k()
@@ -135,7 +132,6 @@ class TestSecurePassSecurity(unittest.TestCase):
         M1_hex = auth.sha256_hex(A_hex, B_hex, K_hex)
         expected_M2 = auth.sha256_hex(A_hex, M1_hex, K_hex)
 
-        # Send authentication proof M1 to server
         auth_res = client.post("/api/auth/srp/authenticate", json={
             "email": self.email,
             "client_A": A_hex,
@@ -210,7 +206,6 @@ class TestSecurePassSecurity(unittest.TestCase):
 
     def test_06_dual_factor_account_recovery(self):
         print("\nChecking Dual-Factor Email OTP Account Recovery...")
-        # 1. Register User
         client.post("/api/auth/register", json={
             "email": self.email,
             "salt": self.salt,
@@ -222,13 +217,11 @@ class TestSecurePassSecurity(unittest.TestCase):
             "recovery_codes_hash": self.recovery_codes_hash
         })
 
-        # 2. Initiate recovery & get OTP
         init_res = client.post("/api/auth/recovery/initiate", json={"email": self.email})
         self.assertEqual(init_res.status_code, 200)
         otp = init_res.json()["dev_otp"]
         self.assertTrue(len(otp) == 6)
 
-        # 3. Attempt verify with wrong OTP (should fail 401)
         bad_res = client.post("/api/auth/recovery/verify", json={
             "email": self.email,
             "otp_code": "000000",
@@ -240,7 +233,6 @@ class TestSecurePassSecurity(unittest.TestCase):
         })
         self.assertEqual(bad_res.status_code, 401)
 
-        # 4. Verify with correct OTP & Recovery Code (should succeed 200)
         good_res = client.post("/api/auth/recovery/verify", json={
             "email": self.email,
             "otp_code": otp,
@@ -252,6 +244,82 @@ class TestSecurePassSecurity(unittest.TestCase):
         })
         self.assertEqual(good_res.status_code, 200)
         print("✓ Dual-Factor Email OTP Account Recovery passes")
+
+    def test_07_vault_crud_logs_password_change_and_scan(self):
+        print("\nChecking Vault CRUD, Activity Logs, Password Change & URL Scan...")
+        srp_verifier = "a" * 128
+        client.post("/api/auth/register", json={
+            "email": self.email,
+            "salt": self.salt,
+            "verifier": srp_verifier,
+            "kdf_type": "argon2id",
+            "kdf_params": self.kdf_params,
+            "encrypted_vault": self.encrypted_vault,
+            "encrypted_key_recovery": self.recovery_key,
+            "recovery_codes_hash": self.recovery_codes_hash
+        })
+
+        bad_chal_existing = client.post("/api/auth/srp/challenge", json={"email": self.email, "client_A": "0"})
+        self.assertEqual(bad_chal_existing.status_code, 400)
+        bad_chal_missing = client.post("/api/auth/srp/challenge", json={"email": "missing@test.com", "client_A": "0"})
+        self.assertEqual(bad_chal_missing.status_code, 400)
+
+        login_res = client.post("/api/auth/login", json={
+            "email": self.email,
+            "verifier": srp_verifier
+        })
+        self.assertEqual(login_res.status_code, 200)
+        token = login_res.json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        put_res = client.put("/api/vault", json={"encrypted_vault": "new_iv.new_cipher"}, headers=headers)
+        self.assertEqual(put_res.status_code, 200)
+        get_res = client.get("/api/vault", headers=headers)
+        self.assertEqual(get_res.json()["encrypted_vault"], "new_iv.new_cipher")
+
+        for action in [
+            "credential_copied_username",
+            "credential_copied_password",
+            "credential_copied_generated_password",
+            "credential_viewed",
+            "ai_url_scanned_safe",
+            "ai_url_scanned_phishing",
+        ]:
+            log_res = client.post("/api/logs", json={"action": action}, headers=headers)
+            self.assertEqual(log_res.status_code, 200)
+
+        bad_log = client.post("/api/logs", json={"action": "arbitrary_disallowed_action"}, headers=headers)
+        self.assertEqual(bad_log.status_code, 400)
+
+        logs_res = client.get("/api/logs", headers=headers)
+        self.assertEqual(logs_res.status_code, 200)
+        self.assertTrue(len(logs_res.json()["logs"]) > 0)
+        self.assertIn("id", logs_res.json()["logs"][0])
+
+        scan_res = client.post("/api/scan-url", json={"url": "https://github.com/login"})
+        self.assertEqual(scan_res.status_code, 200)
+        self.assertTrue(scan_res.json()["is_safe"])
+
+        new_verifier = "fedcba0987654321fedcba0987654321fedcba0987654321"
+        chg_res = client.post("/api/auth/change-password", json={
+            "current_verifier": srp_verifier,
+            "new_salt": "b" * 128,
+            "new_verifier": new_verifier,
+            "new_kdf_params": self.kdf_params,
+            "new_encrypted_vault": "reencrypted_iv.cipher",
+            "new_encrypted_key_recovery": "e" * 64,
+            "new_recovery_codes_hash": "f" * 64
+        }, headers=headers)
+        self.assertEqual(chg_res.status_code, 200)
+
+        self.assertEqual(client.get("/api/vault", headers=headers).status_code, 401)
+
+        relogin_res = client.post("/api/auth/login", json={
+            "email": self.email,
+            "verifier": new_verifier
+        })
+        self.assertEqual(relogin_res.status_code, 200)
+        print("✓ Vault CRUD, Logs, Password Change & URL Scan pass")
 
 if __name__ == "__main__":
     print("==================================================")

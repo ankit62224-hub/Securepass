@@ -6,7 +6,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   const phishingDomainDisplay = document.getElementById("phishing-domain-display");
   const credentialsList = document.getElementById("credentials-list");
   const noCredentialsText = document.getElementById("no-credentials-text");
-  
+
   const btnOpenLocked = document.getElementById("btn-open-dashboard-locked");
   const btnOpenConnected = document.getElementById("btn-open-dashboard");
   const btnPhishingClose = document.getElementById("btn-phishing-close");
@@ -14,12 +14,10 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   let currentDomain = "";
 
-  // 1. Get active tab's domain
   chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     if (tabs.length > 0 && tabs[0].url) {
       try {
         const url = new URL(tabs[0].url);
-        // Only extract domain for http/https
         if (url.protocol.startsWith("http")) {
           currentDomain = url.hostname.replace("www.", "");
           currentDomainDisplay.textContent = currentDomain;
@@ -32,8 +30,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         currentDomainDisplay.textContent = "Unknown Domain";
       }
     }
-    
-    // 2. Check connection status to SecurePass web app
+
     checkStatus();
   });
 
@@ -57,12 +54,11 @@ document.addEventListener("DOMContentLoaded", async () => {
         screenPhishing.classList.add("hidden");
         screenDisconnected.classList.add("hidden");
         screenConnected.classList.remove("hidden");
-        
+
         if (currentDomain && currentDomain !== "browser-page" && currentDomain !== "unknown") {
-          // Request credentials for the active domain
-          chrome.runtime.sendMessage({ 
-            type: "POPUP_GET_CREDENTIALS", 
-            domain: currentDomain 
+          chrome.runtime.sendMessage({
+            type: "POPUP_GET_CREDENTIALS",
+            domain: currentDomain
           });
         } else {
           noCredentialsText.classList.remove("hidden");
@@ -75,7 +71,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     });
   }
 
-  // 3. Listen for credential results relayed from background
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "POPUP_CREDENTIALS_RESULT") {
       if (message.isPhishing) {
@@ -87,24 +82,34 @@ document.addEventListener("DOMContentLoaded", async () => {
     }
   });
 
+  function escapeHtml(str) {
+    if (!str) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#039;");
+  }
+
   function renderCredentials(creds) {
     credentialsList.innerHTML = "";
-    
+
     if (creds.length === 0) {
       noCredentialsText.classList.remove("hidden");
       return;
     }
 
     noCredentialsText.classList.add("hidden");
-    
+
     creds.forEach(item => {
       const itemDiv = document.createElement("div");
       itemDiv.className = "cred-item";
-      
+
       itemDiv.innerHTML = `
         <div class="cred-info">
-          <span class="cred-name">${item.name || item.url}</span>
-          <span class="cred-user">${item.username}</span>
+          <span class="cred-name">${escapeHtml(item.name || item.url || "Saved Login")}</span>
+          <span class="cred-user">${escapeHtml(item.username || "No username")}</span>
         </div>
         <div class="cred-actions">
           <button class="btn-icon btn-copy-user" title="Copy Username">
@@ -116,22 +121,20 @@ document.addEventListener("DOMContentLoaded", async () => {
         </div>
       `;
 
-      // Copy username event
       itemDiv.querySelector(".btn-copy-user").onclick = async () => {
+        if (!item.username) return;
         await navigator.clipboard.writeText(item.username);
         showToast("Copied Username!");
-        // Ask background to relay log creation to Web App
         chrome.runtime.sendMessage({
           type: "SAVE_CREDENTIALS_LOG",
           action: "credential_copied_username"
         });
       };
 
-      // Copy password event
       itemDiv.querySelector(".btn-copy-pass").onclick = async () => {
+        if (!item.password) return;
         await navigator.clipboard.writeText(item.password);
         showToast("Copied Password!");
-        // Ask background to relay log creation to Web App
         chrome.runtime.sendMessage({
           type: "SAVE_CREDENTIALS_LOG",
           action: "credential_copied_password"
@@ -150,7 +153,6 @@ document.addEventListener("DOMContentLoaded", async () => {
     }, 2000);
   }
 
-  // Bind Open Dashboard buttons
   const openDashboard = () => {
     chrome.tabs.create({ url: "http://localhost:5173/vault" });
   };

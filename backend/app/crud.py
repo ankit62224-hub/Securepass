@@ -36,7 +36,7 @@ def update_user_vault(db: DbSession, user_id: int, encrypted_vault: str) -> mode
         db.refresh(db_user)
     return db_user
 
-def update_user_security(db: DbSession, user_id: int, new_salt: str, new_verifier: str, new_encrypted_vault: str, new_encrypted_key_recovery: str, new_recovery_hash: str, kdf_type: str = "argon2id", kdf_params: Optional[dict] = None) -> models.User:
+def update_user_security(db: DbSession, user_id: int, new_salt: str, new_verifier: str, new_encrypted_vault: str, new_encrypted_key_recovery: str, new_recovery_hash: Optional[str] = None, kdf_type: str = "argon2id", kdf_params: Optional[dict] = None) -> models.User:
     db_user = db.query(models.User).filter(models.User.id == user_id).first()
     if db_user:
         db_user.salt = new_salt
@@ -46,7 +46,8 @@ def update_user_security(db: DbSession, user_id: int, new_salt: str, new_verifie
             db_user.kdf_params = json.dumps(kdf_params)
         db_user.encrypted_vault = new_encrypted_vault
         db_user.encrypted_key_recovery = new_encrypted_key_recovery
-        db_user.recovery_codes_hash = new_recovery_hash
+        if new_recovery_hash is not None:
+            db_user.recovery_codes_hash = new_recovery_hash
         db_user.failed_attempts = 0
         db_user.locked_until = None
         db.commit()
@@ -76,7 +77,6 @@ def reset_failed_attempts(db: DbSession, user: models.User) -> models.User:
     db.refresh(user)
     return user
 
-# Session management
 def create_session(db: DbSession, user_id: int, token_hash: str, expires_at: datetime) -> models.Session:
     db_session = models.Session(
         user_id=user_id,
@@ -106,7 +106,6 @@ def delete_user_sessions(db: DbSession, user_id: int):
     db.query(models.Session).filter(models.Session.user_id == user_id).delete()
     db.commit()
 
-# Logs management
 def create_activity_log(db: DbSession, user_id: int, action: str, ip_address: Optional[str], user_agent: Optional[str]) -> models.ActivityLog:
     db_log = models.ActivityLog(
         user_id=user_id,
@@ -123,8 +122,6 @@ def get_activity_logs(db: DbSession, user_id: int, limit: int = 100) -> list[mod
     return db.query(models.ActivityLog).filter(
         models.ActivityLog.user_id == user_id
     ).order_by(models.ActivityLog.timestamp.desc()).limit(limit).all()
-
-# Admin CRUD operations
 
 def get_system_stats(db: DbSession, phishing_model_active: bool = True) -> dict:
     total_users = db.query(models.User).count()

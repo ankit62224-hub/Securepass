@@ -10,7 +10,7 @@ class KdfParamsSchema(BaseModel):
 class UserRegister(BaseModel):
     email: EmailStr
     salt: str
-    verifier: str  # SRP-6a verifier (v = g^x mod N)
+    verifier: str
     kdf_type: Optional[str] = "argon2id"
     kdf_params: Optional[Dict[str, Any]] = None
     encrypted_vault: str
@@ -92,9 +92,10 @@ class VaultUpdateResponse(BaseModel):
     version: int
 
 class LogEntry(BaseModel):
+    id: int
     action: str
     timestamp: datetime
-    ip_address: Optional[str]
+    ip_address: Optional[str] = None
 
     class Config:
         from_attributes = True

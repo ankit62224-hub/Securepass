@@ -1,35 +1,27 @@
 const currentDomain = window.location.hostname.replace("www.", "");
-const isSecurePassTab = window.location.href.includes("localhost:3000") || 
-                        window.location.href.includes("localhost:5173") || 
-                        window.location.href.includes("securepass.com");
+const isSecurePassTab = window.location.href.includes("localhost:3000") ||
+  window.location.href.includes("localhost:5173") ||
+  window.location.href.includes("securepass.com");
 
 console.log("SecurePass content script loaded on:", window.location.href);
 
 if (isSecurePassTab) {
-  // ==========================================
-  // WEB APP INTEGRATION LOGIC
-  // ==========================================
-  
-  // Register this tab with the background script
   chrome.runtime.sendMessage({ type: "SECUREPASS_REGISTER_TAB" }, (response) => {
     console.log("Web tab registered with background worker:", response);
   });
 
-  // Listen for messages from background script
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     console.log("SecurePass Tab received background message:", message);
-    
+
     if (message.type === "REQ_CREDENTIALS") {
-      // Ask React App for credentials of a specific domain
-      window.postMessage({ 
-        type: "SECUREPASS_GET_CREDENTIALS", 
+      window.postMessage({
+        type: "SECUREPASS_GET_CREDENTIALS",
         domain: message.domain,
         requesterTabId: message.requesterTabId
       }, "*");
     }
 
     if (message.type === "REQ_SAVE_CREDENTIALS") {
-      // Send credentials to React app to save
       window.postMessage({
         type: "SECUREPASS_SAVE_CREDENTIALS",
         credentials: message.credentials
@@ -37,7 +29,6 @@ if (isSecurePassTab) {
     }
 
     if (message.type === "REQ_POPUP_CREDENTIALS") {
-      // Ask React App for credentials list for the popup
       window.postMessage({
         type: "SECUREPASS_GET_POPUP_CREDENTIALS",
         domain: message.domain
@@ -45,7 +36,6 @@ if (isSecurePassTab) {
     }
 
     if (message.type === "REQ_LOG_ACTION") {
-      // Ask React App to create a custom activity log
       window.postMessage({
         type: "SECUREPASS_LOG_ACTION",
         action: message.action
@@ -53,9 +43,7 @@ if (isSecurePassTab) {
     }
   });
 
-  // Listen for postMessage from the React App
   window.addEventListener("message", (event) => {
-    // Only accept messages from our own window
     if (event.source !== window) return;
 
     if (event.data.type === "SECUREPASS_CREDENTIALS") {
@@ -78,10 +66,6 @@ if (isSecurePassTab) {
   });
 
 } else {
-  // ==========================================
-  // THIRD PARTY WEBSITE LOGIC
-  // ==========================================
-  
   let isPhishingPage = false;
 
   function disableVaultForPhishing() {
@@ -94,20 +78,20 @@ if (isSecurePassTab) {
     if (triggerStyle) triggerStyle.remove();
   }
 
-  // Run on load immediately
-  chrome.runtime.sendMessage({ type: "GET_CREDENTIALS", domain: currentDomain });
-  createFloatingVaultTrigger();
+  if (document.body) {
+    chrome.runtime.sendMessage({ type: "GET_CREDENTIALS", domain: currentDomain });
+    createFloatingVaultTrigger();
 
-  setTimeout(() => {
-    detectAndSetupForms();
-    checkForPendingSave();
-  }, 500);
+    setTimeout(() => {
+      detectAndSetupForms();
+      checkForPendingSave();
+    }, 500);
 
-  // Monitor dynamic DOM insertions to catch Javascript dynamic login forms
-  const observer = new MutationObserver(() => {
-    detectAndSetupForms();
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
+    const observer = new MutationObserver(() => {
+      detectAndSetupForms();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
 
   let autofillData = null;
 
@@ -160,7 +144,6 @@ if (isSecurePassTab) {
         if (autofillData && autofillData.length > 0) {
           showExtensionVaultWidget(autofillData, "ready");
         } else {
-          // Re-query credentials
           chrome.runtime.sendMessage({ type: "GET_CREDENTIALS", domain: currentDomain });
           showExtensionVaultWidget([], "no_creds");
         }
@@ -204,7 +187,7 @@ if (isSecurePassTab) {
       const fields = form.querySelectorAll("input[type='text'], input[type='email'], input[name*='user'], input[name*='email']");
       if (fields.length > 0) return fields[0];
     }
-    
+
     const inputs = Array.from(document.querySelectorAll("input"));
     const passIdx = passInput ? inputs.indexOf(passInput) : -1;
     if (passIdx > 0) {
@@ -218,11 +201,10 @@ if (isSecurePassTab) {
     return inputs.find(i => i.type === "email" || i.type === "text" || i.name.includes("user") || i.name.includes("email")) || null;
   }
 
-  // Capture credentials on submit event
   function captureCredentials(usernameInput, passInput) {
     const username = usernameInput ? usernameInput.value.trim() : "";
     const password = passInput ? passInput.value : "";
-    
+
     if (username && password) {
       sessionStorage.setItem("securepass_pending", JSON.stringify({
         domain: currentDomain,
@@ -234,7 +216,6 @@ if (isSecurePassTab) {
     }
   }
 
-  // Check if we successfully logged in and navigated
   function checkForPendingSave() {
     const pendingStr = sessionStorage.getItem("securepass_pending");
     if (!pendingStr) return;
@@ -252,7 +233,6 @@ if (isSecurePassTab) {
 
   let allLoginsData = [];
 
-  // Listen for autofill credentials relay
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "AUTOFILL_CREDENTIALS") {
       if (isPhishingPage || (message.error && message.error.includes("Phishing"))) {
@@ -507,7 +487,6 @@ if (isSecurePassTab) {
     document.head.appendChild(style);
     document.body.appendChild(popup);
 
-    // Event listeners
     document.getElementById("sp-vp-close-btn").onclick = () => {
       removeExtensionVaultWidget();
     };
@@ -557,21 +536,18 @@ if (isSecurePassTab) {
     if (!data) return;
     const cred = Array.isArray(data) ? data[0] : data;
 
-    // 1. Find username / email input element
     let usernameInput = document.querySelector("input[name='email'], input[name='username'], input[type='email'], input[id='email'], input[autocomplete='username'], input[autocomplete='email']");
     if (!usernameInput) {
       const textInputs = document.querySelectorAll("input[type='text'], input[type='email']");
       if (textInputs.length > 0) usernameInput = textInputs[0];
     }
 
-    // 2. Find password input element
     let passInput = document.querySelector("input[type='password'], input[name='pass'], input[name='password'], input[id='pass'], input[autocomplete='current-password']");
 
-    // 3. Inject username & password using prototype setter for React/Vue/Facebook compatibility
     if (usernameInput && cred.username) {
       setNativeInputValue(usernameInput, cred.username);
     }
-    
+
     if (passInput && cred.password) {
       setNativeInputValue(passInput, cred.password);
     }
@@ -581,7 +557,7 @@ if (isSecurePassTab) {
     if (!inputEl) return;
     try {
       const valueSetter = Object.getOwnPropertyDescriptor(inputEl, 'value')?.set ||
-                          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(inputEl), 'value')?.set;
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(inputEl), 'value')?.set;
       if (valueSetter) {
         valueSetter.call(inputEl, value);
       } else {
@@ -598,15 +574,12 @@ if (isSecurePassTab) {
     inputEl.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, key: 'a' }));
   }
 
-  // Show a premium floating save password prompt
   function showSavePrompt(creds) {
-    // Avoid double prompts
     if (document.getElementById("securepass-save-banner")) return;
 
     const div = document.createElement("div");
     div.id = "securepass-save-banner";
-    
-    // Inject stylesheet
+
     const style = document.createElement("style");
     style.textContent = `
       #securepass-save-banner {
@@ -671,10 +644,10 @@ if (isSecurePassTab) {
         border-color: rgba(255,255,255,0.08);
       }
     `;
-    
+
     div.innerHTML = `
       <div class="sp-header">🛡️ Save to SecurePass?</div>
-      <div class="sp-text">Would you like to save credentials for <span class="sp-username">${creds.username}</span> on <strong>${creds.domain}</strong>?</div>
+      <div class="sp-text">Would you like to save credentials for <span class="sp-username">${escapeHtml(creds.username)}</span> on <strong>${escapeHtml(creds.domain)}</strong>?</div>
       <div class="sp-actions">
         <button id="sp-btn-no" class="sp-btn sp-btn-secondary">Not Now</button>
         <button id="sp-btn-yes" class="sp-btn sp-btn-primary">Save Password</button>
@@ -706,7 +679,6 @@ if (isSecurePassTab) {
 
     function removeBanner() {
       div.style.animation = "spSlideOut 0.2s ease forwards";
-      // Add keyframe for slide out
       const styleOut = document.createElement("style");
       styleOut.textContent = `
         @keyframes spSlideOut {
@@ -722,19 +694,25 @@ if (isSecurePassTab) {
     }
   }
 
-  // ==========================================
-  // AUTOMATIC AI PHISHING PROTECTION
-  // ==========================================
   const SAFE_DOMAINS_LIST = [
-    "google.", "bing.com", "duckduckgo.com", "yahoo.com", "facebook.com", 
-    "github.com", "youtube.com", "microsoft.com", "apple.com", "amazon.com", 
-    "wikipedia.org", "localhost", "whatsapp.com", "whatsapp.net", "web.whatsapp.com", 
+    "google.com", "google.np", "google.co.in", "google.co.uk", "google.ca", "google.de", "google.fr",
+    "bing.com", "duckduckgo.com", "yahoo.com", "facebook.com",
+    "github.com", "youtube.com", "microsoft.com", "apple.com", "amazon.com",
+    "wikipedia.org", "localhost", "127.0.0.1", "whatsapp.com", "whatsapp.net", "web.whatsapp.com",
     "meta.com", "messenger.com"
   ];
-  const currentHref = window.location.href.toLowerCase();
+  function isSafeDomainUrl(urlToCheck) {
+    try {
+      const hostname = new URL(urlToCheck).hostname.toLowerCase().replace(/^www\./, "");
+      return SAFE_DOMAINS_LIST.some(d => hostname === d || hostname.endsWith("." + d));
+    } catch {
+      return false;
+    }
+  }
 
-  if (!SAFE_DOMAINS_LIST.some(d => currentHref.includes(d))) {
+  if (!isSafeDomainUrl(window.location.href)) {
     chrome.runtime.sendMessage({ type: "CHECK_URL_PHISHING", url: window.location.href }, (res) => {
+      if (chrome.runtime.lastError) return;
       if (res && res.isPhishing) {
         disableVaultForPhishing();
         showPhishingWarningOverlay(res.result, window.location.href);
@@ -744,7 +722,7 @@ if (isSecurePassTab) {
 
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.type === "PHISHING_WARNING") {
-      if (!SAFE_DOMAINS_LIST.some(d => (message.url || "").toLowerCase().includes(d))) {
+      if (!isSafeDomainUrl(message.url || "")) {
         disableVaultForPhishing();
         showPhishingWarningOverlay(message.result, message.url);
       }
@@ -776,7 +754,14 @@ if (isSecurePassTab) {
       animation: spSideToastSlide 0.35s cubic-bezier(0.16, 1, 0.3, 1) !important;
     `;
 
-    const cleanDomain = url ? new URL(url).hostname : window.location.hostname;
+    let cleanDomain = window.location.hostname;
+    if (url) {
+      try {
+        cleanDomain = new URL(url).hostname;
+      } catch {
+        cleanDomain = window.location.hostname;
+      }
+    }
 
     overlay.innerHTML = `
       <style>
@@ -824,7 +809,7 @@ if (isSecurePassTab) {
               <span style="font-size: 0.65rem; font-weight: 600; background: rgba(239,68,68,0.2); color: #fca5a5; padding: 0.1rem 0.4rem; border-radius: 4px;">AI Active</span>
             </div>
             <p style="margin: 0.4rem 0 0 0; font-size: 0.83rem; color: #cbd5e1; line-height: 1.45;">
-              <strong>${cleanDomain}</strong> is flagged as a dangerous phishing attempt by SecurePass AI (Linear SVM).
+              <strong>${escapeHtml(cleanDomain)}</strong> is flagged as a dangerous phishing attempt by SecurePass AI (Linear SVM).
             </p>
           </div>
         </div>

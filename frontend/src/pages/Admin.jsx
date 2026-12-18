@@ -1,10 +1,10 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useAuth } from "../context/AuthContext";
 import { api } from "../utils/api";
 
 export default function Admin() {
   const { token, user } = useAuth();
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "logs"
+  const [activeTab, setActiveTab] = useState("users");
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
   const [logs, setLogs] = useState([]);
@@ -12,15 +12,13 @@ export default function Admin() {
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
-  // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState("all"); // "all" | "admin" | "user" | "locked"
+  const [roleFilter, setRoleFilter] = useState("all");
   const [logSearchQuery, setLogSearchQuery] = useState("");
 
-  // Modal confirm state
-  const [confirmModal, setConfirmModal] = useState(null); // { type, userItem, title, text, actionFn }
+  const [confirmModal, setConfirmModal] = useState(null);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -37,13 +35,13 @@ export default function Admin() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [token]);
 
   useEffect(() => {
     if (token) {
       fetchData();
     }
-  }, [token]);
+  }, [token, fetchData]);
 
   const showNotification = (msg) => {
     setSuccessMsg(msg);
@@ -123,7 +121,6 @@ export default function Admin() {
 
   return (
     <div style={{ maxWidth: '1240px', margin: '2rem auto', padding: '0 1.5rem' }}>
-      {/* Header Banner */}
       <div style={{
         background: 'linear-gradient(135deg, rgba(15, 23, 42, 0.9), rgba(30, 41, 59, 0.7))',
         border: '1px solid rgba(255, 255, 255, 0.1)',
@@ -160,16 +157,15 @@ export default function Admin() {
           </div>
         </div>
 
-        <button 
-          onClick={fetchData} 
-          className="btn btn-secondary" 
+        <button
+          onClick={fetchData}
+          className="btn btn-secondary"
           style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.55rem 1.1rem', fontSize: '0.85rem' }}
         >
           🔄 Refresh Metrics
         </button>
       </div>
 
-      {/* Notifications / Alerts */}
       {error && (
         <div style={{ background: 'rgba(239, 68, 68, 0.15)', border: '1px solid rgba(239, 68, 68, 0.4)', borderRadius: '12px', padding: '1rem 1.25rem', color: '#f87171', marginBottom: '1.5rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
           <span>⚠️</span>
@@ -184,7 +180,6 @@ export default function Admin() {
         </div>
       )}
 
-      {/* Metrics Overview Grid */}
       {stats && (
         <div style={{
           display: 'grid',
@@ -192,7 +187,6 @@ export default function Admin() {
           gap: '1.25rem',
           marginBottom: '2rem'
         }}>
-          {/* Total Users */}
           <div style={{ background: 'rgba(30, 41, 59, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '1.25rem', backdropFilter: 'blur(12px)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', fontSize: '0.82rem', fontWeight: 600 }}>
               <span>Total Registered Users</span>
@@ -204,7 +198,6 @@ export default function Admin() {
             <div style={{ fontSize: '0.75rem', color: '#06b6d4', marginTop: '0.25rem' }}>Account Database</div>
           </div>
 
-          {/* Active Sessions */}
           <div style={{ background: 'rgba(30, 41, 59, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '1.25rem', backdropFilter: 'blur(12px)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', fontSize: '0.82rem', fontWeight: 600 }}>
               <span>Active User Sessions</span>
@@ -218,7 +211,6 @@ export default function Admin() {
 
 
 
-          {/* Locked Accounts */}
           <div style={{ background: 'rgba(30, 41, 59, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '1.25rem', backdropFilter: 'blur(12px)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', fontSize: '0.82rem', fontWeight: 600 }}>
               <span>Locked Accounts</span>
@@ -230,7 +222,6 @@ export default function Admin() {
             <div style={{ fontSize: '0.75rem', color: stats.locked_accounts > 0 ? '#f87171' : '#94a3b8', marginTop: '0.25rem' }}>Brute-force / Manual Lockouts</div>
           </div>
 
-          {/* AI Phishing Model */}
           <div style={{ background: 'rgba(30, 41, 59, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '14px', padding: '1.25rem', backdropFilter: 'blur(12px)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#94a3b8', fontSize: '0.82rem', fontWeight: 600 }}>
               <span>AI Phishing Defense</span>
@@ -244,7 +235,6 @@ export default function Admin() {
         </div>
       )}
 
-      {/* Navigation Tabs */}
       <div style={{ display: 'flex', gap: '1rem', borderBottom: '1px solid rgba(255, 255, 255, 0.08)', marginBottom: '1.5rem', paddingBottom: '0.5rem' }}>
         <button
           onClick={() => setActiveTab("users")}
@@ -287,10 +277,8 @@ export default function Admin() {
         </button>
       </div>
 
-      {/* TAB 1: USER MANAGEMENT TABLE */}
       {activeTab === "users" && (
         <div style={{ background: 'rgba(30, 41, 59, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '16px', padding: '1.5rem', backdropFilter: 'blur(16px)' }}>
-          {/* Controls Bar */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
             <div style={{ flex: '1 1 300px', maxWidth: '400px' }}>
               <input
@@ -337,7 +325,6 @@ export default function Admin() {
             </div>
           </div>
 
-          {/* Table */}
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.85rem' }}>
               <thead>
@@ -364,7 +351,6 @@ export default function Admin() {
 
                     return (
                       <tr key={u.id} style={{ borderBottom: '1px solid rgba(255, 255, 255, 0.04)', transition: 'background 0.15s ease' }}>
-                        {/* Email */}
                         <td style={{ padding: '0.85rem 1rem', color: '#f8fafc', fontWeight: 600 }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                             <span>{u.email}</span>
@@ -376,7 +362,6 @@ export default function Admin() {
                           </div>
                         </td>
 
-                        {/* Role */}
                         <td style={{ padding: '0.85rem 1rem' }}>
                           {u.is_admin ? (
                             <span style={{ background: 'rgba(245, 158, 11, 0.2)', border: '1px solid rgba(245, 158, 11, 0.4)', color: '#fbbf24', padding: '0.2rem 0.6rem', borderRadius: '12px', fontSize: '0.72rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '0.3rem' }}>
@@ -391,7 +376,6 @@ export default function Admin() {
 
 
 
-                        {/* Status */}
                         <td style={{ padding: '0.85rem 1rem' }}>
                           {isLocked ? (
                             <span style={{ background: 'rgba(239, 68, 68, 0.2)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#f87171', padding: '0.2rem 0.6rem', borderRadius: '12px', fontSize: '0.72rem', fontWeight: 700 }}>
@@ -404,7 +388,6 @@ export default function Admin() {
                           )}
                         </td>
 
-                        {/* Sessions */}
                         <td style={{ padding: '0.85rem 1rem', color: '#cbd5e1' }}>
                           {u.active_sessions_count > 0 ? (
                             <span style={{ color: '#38bdf8', fontWeight: 700 }}>{u.active_sessions_count} active</span>
@@ -413,15 +396,12 @@ export default function Admin() {
                           )}
                         </td>
 
-                        {/* Last Login */}
                         <td style={{ padding: '0.85rem 1rem', color: '#94a3b8', fontSize: '0.78rem' }}>
                           {u.last_login ? new Date(u.last_login).toLocaleString() : "Never"}
                         </td>
 
-                        {/* Actions */}
                         <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
                           <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
-                            {/* Toggle Admin */}
                             <button
                               disabled={isSelf}
                               onClick={() => handleToggleAdminRole(u)}
@@ -440,7 +420,6 @@ export default function Admin() {
                               {u.is_admin ? "Demote" : "Make Admin"}
                             </button>
 
-                            {/* Lock/Unlock */}
                             <button
                               disabled={isSelf}
                               onClick={() => handleToggleLockout(u)}
@@ -459,7 +438,6 @@ export default function Admin() {
                               {isLocked ? "Unlock" : "Lock"}
                             </button>
 
-                            {/* Revoke Sessions */}
                             {u.active_sessions_count > 0 && (
                               <button
                                 onClick={() => handleRevokeSessions(u)}
@@ -478,7 +456,6 @@ export default function Admin() {
                               </button>
                             )}
 
-                            {/* Delete User */}
                             <button
                               disabled={isSelf}
                               onClick={() => {
@@ -515,7 +492,6 @@ export default function Admin() {
         </div>
       )}
 
-      {/* TAB 2: SYSTEM AUDIT LOGS TABLE */}
       {activeTab === "logs" && (
         <div style={{ background: 'rgba(30, 41, 59, 0.6)', border: '1px solid rgba(255, 255, 255, 0.08)', borderRadius: '16px', padding: '1.5rem', backdropFilter: 'blur(16px)' }}>
           <div style={{ marginBottom: '1.25rem' }}>
@@ -599,7 +575,6 @@ export default function Admin() {
         </div>
       )}
 
-      {/* Confirmation Dialog Modal */}
       {confirmModal && (
         <div style={{
           position: 'fixed',

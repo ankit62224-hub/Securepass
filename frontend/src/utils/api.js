@@ -1,4 +1,4 @@
-const API_BASE = "http://localhost:8000"; // Default FastAPI backend URL
+const API_BASE = "http://localhost:8000";
 
 async function request(endpoint, method = "GET", body = null, token = null) {
   const headers = {
@@ -34,7 +34,6 @@ async function request(endpoint, method = "GET", body = null, token = null) {
 }
 
 export const api = {
-  // Authentication
   register: (data) => request("/api/auth/register", "POST", data),
   
   prelogin: (data) => request("/api/auth/prelogin", "POST", data),
@@ -54,7 +53,6 @@ export const api = {
   
   deleteAccount: (token) => request("/api/auth/delete-account", "DELETE", null, token),
 
-  // Vault
   getVault: (token) => request("/api/vault", "GET", null, token),
   
   updateVault: (token, encryptedVault) => 
@@ -62,7 +60,6 @@ export const api = {
     
   exportVault: (token) => request("/api/vault/export", "GET", null, token),
 
-  // Logs
   getLogs: (token) => request("/api/logs", "GET", null, token),
   
   createLog: (token, action) => 
@@ -71,18 +68,15 @@ export const api = {
   changePassword: (token, data) => 
     request("/api/auth/change-password", "POST", data, token),
 
-  // Recovery
   initiateRecovery: (email) => 
     request("/api/auth/recovery/initiate", "POST", { email }),
     
   verifyRecovery: (data) => 
     request("/api/auth/recovery/verify", "POST", data),
 
-  // AI Phishing Scan
   scanUrl: (url) => 
     request("/api/scan-url", "POST", { url }),
 
-  // Admin Management Endpoints
   getAdminStats: (token) => request("/api/admin/stats", "GET", null, token),
   getAdminUsers: (token) => request("/api/admin/users", "GET", null, token),
   toggleAdminRole: (token, userId, isAdmin) => request(`/api/admin/users/${userId}/role`, "PUT", { is_admin: isAdmin }, token),

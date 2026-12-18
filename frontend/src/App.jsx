@@ -44,7 +44,6 @@ function Navigation() {
         </span>
       </Link>
       
-      {/* Consolidated Single User Account & Navigation Menu */}
       <div style={{ position: 'relative' }} ref={menuRef}>
         <button 
           onClick={() => setMenuOpen(!menuOpen)}
@@ -76,7 +75,6 @@ function Navigation() {
           </span>
         </button>
 
-        {/* Dropdown Menu */}
         {menuOpen && (
           <div style={{
             position: 'absolute',
@@ -292,7 +290,6 @@ function AppContent() {
             </AdminRoute>
           } 
         />
-        {/* Fallback */}
         <Route path="*" element={<Navigate to="/vault" replace />} />
       </Routes>
     </div>

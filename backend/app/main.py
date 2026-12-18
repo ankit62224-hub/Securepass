@@ -15,7 +15,6 @@ except ImportError:
 from . import models, schemas, crud, auth, database
 from .database import engine, get_db
 
-# Create database tables and auto-migrate SQLite schema
 models.Base.metadata.create_all(bind=engine)
 with engine.connect() as conn:
     if database.DATABASE_URL.startswith("sqlite"):
@@ -47,7 +46,6 @@ with engine.connect() as conn:
 
 app = FastAPI(title="SecurePass API", version="1.1.0")
 
-# Configure CORS
 CORS_ORIGINS_ENV = os.getenv("CORS_ORIGINS", "")
 ALLOWED_ORIGINS = [origin.strip() for origin in CORS_ORIGINS_ENV.split(",") if origin.strip()]
 
@@ -62,8 +60,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load AI Phishing Classifier Model & Vectorizer
-import joblib
+try:
+    import joblib
+except ImportError:
+    joblib = None
+
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(BASE_DIR, "svm_model.pkl")
 VECTORIZER_PATH = os.path.join(BASE_DIR, "vectorizer.pkl")
@@ -72,10 +73,12 @@ svm_model = None
 vectorizer = None
 
 try:
-    if os.path.exists(MODEL_PATH) and os.path.exists(VECTORIZER_PATH):
+    if joblib is not None and os.path.exists(MODEL_PATH) and os.path.exists(VECTORIZER_PATH):
         svm_model = joblib.load(MODEL_PATH)
         vectorizer = joblib.load(VECTORIZER_PATH)
         print("[AI Security Module] Successfully loaded Linear SVM Phishing Classifier!")
+    elif joblib is None:
+        print("[AI Security Module] joblib is not installed; phishing classifier disabled.")
 except Exception as e:
     print(f"[AI Security Module] Could not load model: {e}")
 
@@ -102,11 +105,9 @@ async def scan_url(request_data: schemas.URLScanRequest):
     except Exception:
         domain = ""
 
-    # Instant whitelist check for trusted top-level domains & search engines
     if domain and any(domain == d or domain.endswith("." + d) for d in SAFE_DOMAINS_WHITELIST):
         return {"url": url, "is_safe": True, "prediction": "good", "risk_level": "Safe"}
 
-    # Strip long search query params to prevent false positives on query strings
     clean_url = domain if domain else (
         url.lower()
         .replace("https://", "")
@@ -185,8 +186,6 @@ def get_client_ip(request: Request) -> str:
         return forwarded_for.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
 
-# Authentication Endpoints
-
 @app.post("/api/auth/register", response_model=schemas.UserRegisterResponse, status_code=201)
 async def register(
     user_data: schemas.UserRegister,
@@ -242,8 +241,6 @@ async def prelogin(
         "kdf_params": {"time_cost": 2, "memory_cost": 4096, "parallelism": 1}
     }
 
-# SRP-6a Zero-Knowledge Authentication Endpoints
-
 @app.post("/api/auth/srp/challenge", response_model=schemas.SRPChallengeResponse)
 async def srp_challenge(
     req: schemas.SRPChallengeRequest,
@@ -279,7 +276,10 @@ async def srp_challenge(
             
     fake_salt = auth.hash_sha256(f"{email}:{auth.SECRET_KEY}")
     fake_verifier = auth.hash_sha256(f"{email}:fake_verifier:{auth.SECRET_KEY}")
-    server_B = auth.generate_srp_challenge(email, req.client_A, fake_verifier)
+    try:
+        server_B = auth.generate_srp_challenge(email, req.client_A, fake_verifier)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
     return schemas.SRPChallengeResponse(
         salt=fake_salt,
         server_B=server_B,
@@ -454,8 +454,6 @@ async def get_me(
         "is_admin": bool(current_user.is_admin)
     }
 
-# Vault Endpoints
-
 @app.get("/api/vault", response_model=schemas.VaultResponse)
 async def get_vault(
     current_user: models.User = Depends(get_current_user)
@@ -498,8 +496,6 @@ async def export_vault(
         last_modified=current_user.last_login or datetime.utcnow()
     )
 
-# Activity Endpoints
-
 @app.get("/api/logs", response_model=schemas.LogListResponse)
 async def get_logs(
     admin_user: models.User = Depends(get_current_admin_user),
@@ -518,7 +514,14 @@ async def create_log(
     ip = get_client_ip(request)
     ua = request.headers.get("user-agent", "unknown")
     
-    allowed_actions = ["credential_copied_username", "credential_copied_password", "credential_viewed"]
+    allowed_actions = [
+        "credential_copied_username",
+        "credential_copied_password",
+        "credential_copied_generated_password",
+        "credential_viewed",
+        "ai_url_scanned_safe",
+        "ai_url_scanned_phishing",
+    ]
     if log_data.action not in allowed_actions:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -527,8 +530,6 @@ async def create_log(
         
     crud.create_activity_log(db, current_user.id, log_data.action, ip, ua)
     return {"message": "Activity logged successfully"}
-
-# Recovery Endpoints
 
 @app.post("/api/auth/recovery/initiate", response_model=schemas.RecoveryInitiateResponse)
 async def recovery_initiate(
@@ -575,7 +576,6 @@ async def recovery_verify(
             detail="Account recovery is unavailable or not set up for this email."
         )
 
-    # 1. Enforce 6-Digit Email Verification Code (OTP) Check
     if not auth.verify_recovery_otp(rec_data.email, rec_data.otp_code):
         crud.increment_failed_attempts(db, user)
         crud.create_activity_log(db, user.id, "recovery_failed_otp", ip, ua)
@@ -584,7 +584,6 @@ async def recovery_verify(
             detail="Invalid or expired 6-digit email verification code."
         )
 
-    # 2. Verify Recovery Code if provided
     if rec_data.recovery_code != "email_otp_authenticated":
         if not auth.verify_verifier(rec_data.recovery_code, user.recovery_codes_hash):
             crud.increment_failed_attempts(db, user)
@@ -618,8 +617,6 @@ async def recovery_verify(
     crud.create_activity_log(db, user.id, "recovery_successful", ip, ua)
     
     return {"message": "Account credentials updated successfully. Please login with your new Master Password."}
-
-# Settings Endpoints
 
 @app.post("/api/auth/change-password", response_model=schemas.MessageResponse)
 async def change_password(
@@ -676,8 +673,6 @@ async def delete_account(
         )
         
     return {"message": f"Account {email} has been successfully deleted"}
-
-# Admin API Endpoints
 
 @app.get("/api/admin/stats", response_model=schemas.AdminStatsResponse)
 async def get_admin_stats(

@@ -29,13 +29,16 @@
       "run_at": "document_end"
     }
   ],
+  "icons": {
+    "128": "icon128.png"
+  },
   "action": {
     "default_popup": "popup.html",
-    "default_icon": "icon.svg"
+    "default_icon": "icon128.png"
   },
   "web_accessible_resources": [
     {
-      "resources": ["warning.html", "icon.svg"],
+      "resources": ["warning.html", "icon.svg", "icon128.png"],
       "matches": ["<all_urls>"]
     }
   ]

@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from "react";
-import { useAuth } from "../context/AuthContext";
+import { useState } from "react";
+import { useAuth } from "../context/useAuth";
 import { api } from "../utils/api";
 import { generateSecurePassword } from "../utils/crypto";
 
@@ -73,7 +73,8 @@ export default function Dashboard() {
     if (nextVisible && token) {
       try {
         await api.createLog(token, "credential_viewed");
-      } catch {
+      } catch (err) {
+        console.warn("Failed to log credential view:", err);
       }
     }
   };
@@ -341,18 +342,7 @@ export default function Dashboard() {
     return false;
   });
 
-  useEffect(() => {
-    if (filteredItems.length === 0) {
-      if (selectedItem) setSelectedItem(null);
-      return;
-    }
-    const stillVisible = selectedItem && filteredItems.find(item => item.id === selectedItem.id);
-    if (stillVisible) {
-      if (stillVisible !== selectedItem) setSelectedItem(stillVisible);
-    } else {
-      setSelectedItem(filteredItems[0]);
-    }
-  }, [decryptedVault, activeTab, searchQuery]);
+  const activeItem = (selectedItem && filteredItems.find(item => item.id === selectedItem.id)) || filteredItems[0] || null;
 
   return (
     <div className="vault-workspace">
@@ -515,7 +505,7 @@ export default function Dashboard() {
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
             {filteredItems.map(item => {
-              const isSelected = selectedItem && selectedItem.id === item.id;
+              const isSelected = activeItem && activeItem.id === item.id;
               const isPhoto = item.category === "Photos" || (item.file_type && item.file_type.startsWith("image/"));
 
               return (
@@ -566,49 +556,49 @@ export default function Dashboard() {
       </main>
 
       <aside className="workspace-inspector">
-        {selectedItem ? (
+        {activeItem ? (
           <>
             <div className="inspector-header-card">
               <div style={{ width: '56px', height: '56px', borderRadius: '14px', background: 'linear-gradient(135deg, rgba(6, 182, 212, 0.2), rgba(59, 130, 246, 0.2))', border: '1px solid rgba(6, 182, 212, 0.4)', margin: '0 auto 0.75rem auto', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.8rem', boxShadow: '0 0 20px rgba(6, 182, 212, 0.2)' }}>
-                {selectedItem.category === "Photos" || (selectedItem.file_type && selectedItem.file_type.startsWith("image/")) ? "🖼️" : selectedItem.category === "Certificates" ? "🎓" : selectedItem.category === "Documents" ? "📄" : selectedItem.category === "Secure Notes" ? "📝" : "🔑"}
+                {activeItem.category === "Photos" || (activeItem.file_type && activeItem.file_type.startsWith("image/")) ? "🖼️" : activeItem.category === "Certificates" ? "🎓" : activeItem.category === "Documents" ? "📄" : activeItem.category === "Secure Notes" ? "📝" : "🔑"}
               </div>
 
               <h2 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#f8fafc' }}>
-                {selectedItem.name || selectedItem.title}
+                {activeItem.name || activeItem.title}
               </h2>
 
-              {selectedItem.url && (
+              {activeItem.url && (
                 <a
-                  href={selectedItem.url.startsWith("http") ? selectedItem.url : `https://${selectedItem.url}`}
+                  href={activeItem.url.startsWith("http") ? activeItem.url : `https://${activeItem.url}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', marginTop: '0.3rem', fontSize: '0.8rem', color: '#38bdf8', textDecoration: 'none', fontWeight: 600 }}
                 >
-                  Visit {selectedItem.url} ↗
+                  Visit {activeItem.url} ↗
                 </a>
               )}
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', flex: 1, overflowY: 'auto' }}>
 
-              {selectedItem.username && (
+              {activeItem.username && (
                 <div className="inspector-field">
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' }}>Username / Email</span>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#f1f5f9' }}>{selectedItem.username}</span>
-                    <button className="btn-icon" onClick={() => copyToClipboard(selectedItem.username, "username", "Username")}>
+                    <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#f1f5f9' }}>{activeItem.username}</span>
+                    <button className="btn-icon" onClick={() => copyToClipboard(activeItem.username, "username", "Username")}>
                       <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path></svg>
                     </button>
                   </div>
                 </div>
               )}
 
-              {selectedItem.password && (
+              {activeItem.password && (
                 <div className="inspector-field">
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' }}>Password</span>
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#f1f5f9', fontFamily: showInspectorPassword ? 'monospace' : 'inherit' }}>
-                      {showInspectorPassword ? selectedItem.password : "••••••••••••••••"}
+                      {showInspectorPassword ? activeItem.password : "••••••••••••••••"}
                     </span>
                     <div style={{ display: 'flex', gap: '0.3rem' }}>
                       <button className="btn-icon" onClick={toggleInspectorPassword}>
@@ -618,13 +608,13 @@ export default function Dashboard() {
                           <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
                         )}
                       </button>
-                      <button className="btn-icon" onClick={() => copyToClipboard(selectedItem.password, "password", "Password")}>
+                      <button className="btn-icon" onClick={() => copyToClipboard(activeItem.password, "password", "Password")}>
                         <svg width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"></path></svg>
                       </button>
                     </div>
                   </div>
                   {(() => {
-                    const ent = calculateEntropy(selectedItem.password);
+                    const ent = calculateEntropy(activeItem.password);
                     return (
                       <div style={{ marginTop: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.68rem', color: ent.color }}>
                         <div style={{ height: '4px', flex: 1, background: 'rgba(255,255,255,0.1)', borderRadius: '2px', overflow: 'hidden' }}>
@@ -637,16 +627,16 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {selectedItem.file_data && (selectedItem.category === "Photos" || (selectedItem.file_type && selectedItem.file_type.startsWith("image/"))) && (
+              {activeItem.file_data && (activeItem.category === "Photos" || (activeItem.file_type && activeItem.file_type.startsWith("image/"))) && (
                 <div style={{ borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(168, 85, 247, 0.4)', background: '#000' }}>
                   <img
-                    src={selectedItem.file_data}
-                    alt={selectedItem.name}
+                    src={activeItem.file_data}
+                    alt={activeItem.name}
                     style={{ width: '100%', maxHeight: '180px', objectFit: 'cover', display: 'block', cursor: 'pointer' }}
-                    onClick={() => setPreviewPhotoItem(selectedItem)}
+                    onClick={() => setPreviewPhotoItem(activeItem)}
                   />
                   <button
-                    onClick={() => setPreviewPhotoItem(selectedItem)}
+                    onClick={() => setPreviewPhotoItem(activeItem)}
                     className="btn btn-secondary"
                     style={{ width: '100%', borderRadius: 0, padding: '0.35rem', fontSize: '0.75rem' }}
                   >
@@ -655,14 +645,14 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {selectedItem.file_data && !(selectedItem.category === "Photos" || (selectedItem.file_type && selectedItem.file_type.startsWith("image/"))) && (
+              {activeItem.file_data && !(activeItem.category === "Photos" || (activeItem.file_type && activeItem.file_type.startsWith("image/"))) && (
                 <div className="inspector-field" style={{ background: 'rgba(59, 130, 246, 0.12)', border: '1px solid rgba(59, 130, 246, 0.3)' }}>
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#60a5fa' }}>Attached Encrypted File</span>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.2rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: '#f1f5f9', fontWeight: 600 }}>{selectedItem.file_name || 'Document File'}</span>
+                    <span style={{ fontSize: '0.8rem', color: '#f1f5f9', fontWeight: 600 }}>{activeItem.file_name || 'Document File'}</span>
                     <a
-                      href={selectedItem.file_data}
-                      download={selectedItem.file_name || "encrypted_file"}
+                      href={activeItem.file_data}
+                      download={activeItem.file_name || "encrypted_file"}
                       className="btn btn-primary"
                       style={{ padding: '0.25rem 0.6rem', fontSize: '0.72rem', textDecoration: 'none' }}
                     >
@@ -672,11 +662,11 @@ export default function Dashboard() {
                 </div>
               )}
 
-              {selectedItem.notes && (
+              {activeItem.notes && (
                 <div className="inspector-field">
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' }}>Notes & Secrets</span>
                   <p style={{ margin: 0, fontSize: '0.8rem', color: '#cbd5e1', whiteSpace: 'pre-wrap', lineHeight: 1.4 }}>
-                    {selectedItem.notes}
+                    {activeItem.notes}
                   </p>
                 </div>
               )}
@@ -685,21 +675,21 @@ export default function Dashboard() {
 
             <div style={{ display: 'flex', gap: '0.5rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
               <button
-                onClick={() => handleOpenEdit(selectedItem)}
+                onClick={() => handleOpenEdit(activeItem)}
                 className="btn btn-secondary"
                 style={{ flex: 1, padding: '0.45rem', fontSize: '0.8rem' }}
               >
                 ✏️ Edit
               </button>
               <button
-                onClick={(e) => handleToggleFavorite(selectedItem, e)}
+                onClick={(e) => handleToggleFavorite(activeItem, e)}
                 className="btn btn-secondary"
-                style={{ flex: 1, padding: '0.45rem', fontSize: '0.8rem', color: selectedItem.is_favorite ? '#f59e0b' : 'inherit' }}
+                style={{ flex: 1, padding: '0.45rem', fontSize: '0.8rem', color: activeItem.is_favorite ? '#f59e0b' : 'inherit' }}
               >
-                {selectedItem.is_favorite ? "★ Starred" : "☆ Favorite"}
+                {activeItem.is_favorite ? "★ Starred" : "☆ Favorite"}
               </button>
               <button
-                onClick={() => handleDeleteCredential(selectedItem.id)}
+                onClick={() => handleDeleteCredential(activeItem.id)}
                 className="btn btn-danger"
                 style={{ padding: '0.45rem 0.75rem', fontSize: '0.8rem' }}
               >
@@ -1000,19 +990,19 @@ export default function Dashboard() {
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '1rem' }}>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={genOptions.uppercase} onChange={(e) => { const next = {...genOptions, uppercase: e.target.checked}; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
+                  <input type="checkbox" checked={genOptions.uppercase} onChange={(e) => { const next = { ...genOptions, uppercase: e.target.checked }; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
                   Uppercase (A-Z)
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={genOptions.lowercase} onChange={(e) => { const next = {...genOptions, lowercase: e.target.checked}; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
+                  <input type="checkbox" checked={genOptions.lowercase} onChange={(e) => { const next = { ...genOptions, lowercase: e.target.checked }; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
                   Lowercase (a-z)
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={genOptions.numbers} onChange={(e) => { const next = {...genOptions, numbers: e.target.checked}; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
+                  <input type="checkbox" checked={genOptions.numbers} onChange={(e) => { const next = { ...genOptions, numbers: e.target.checked }; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
                   Numbers (0-9)
                 </label>
                 <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', color: 'var(--text-primary)', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={genOptions.symbols} onChange={(e) => { const next = {...genOptions, symbols: e.target.checked}; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
+                  <input type="checkbox" checked={genOptions.symbols} onChange={(e) => { const next = { ...genOptions, symbols: e.target.checked }; setGenOptions(next); handleGenerate(genLength, next); }} style={{ accentColor: '#06b6d4' }} />
                   Symbols (!@#$)
                 </label>
               </div>

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { useAuth } from "../context/AuthContext";
+import { useState, useEffect, useCallback } from "react";
+import { useAuth } from "../context/useAuth";
 import { api } from "../utils/api";
 import { useNavigate } from "react-router-dom";
 
@@ -25,24 +25,29 @@ export default function Settings() {
     setTimeout(() => setToastMessage(""), 3000);
   }, []);
 
-  const fetchLogs = useCallback(async () => {
-    if (!token) return;
-    setLogsLoading(true);
-    try {
-      const res = await api.getLogs(token);
-      setLogs(res.logs || []);
-    } catch {
-      showToast("Failed to fetch activity logs.");
-    } finally {
-      setLogsLoading(false);
-    }
-  }, [token, showToast]);
-
   useEffect(() => {
-    if (user?.is_admin) {
-      fetchLogs();
-    }
-  }, [user, fetchLogs]);
+    if (!token || !user?.is_admin) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await api.getLogs(token);
+        if (!cancelled) {
+          setLogs(res.logs || []);
+        }
+      } catch {
+        if (!cancelled) {
+          showToast("Failed to fetch activity logs.");
+        }
+      } finally {
+        if (!cancelled) {
+          setLogsLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, user?.is_admin, showToast]);
 
 
 

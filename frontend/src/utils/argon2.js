@@ -3,13 +3,6 @@
  * Optimized JavaScript implementation with 32-bit bitwise math (zero BigInt allocations in inner loops).
  */
 
-const BLAKE2B_IV = new Uint32Array([
-  0xf3bcc908, 0x6a09e667, 0x84caa73b, 0xbb67ae85,
-  0xfe94f82b, 0x3c6ef372, 0x5f1d36f1, 0xa54ff53a,
-  0xade682d1, 0x510e527f, 0x2b3e6c1f, 0x9b05688c,
-  0xffb4e428, 0x1f83d9ab, 0x11415b04, 0x5be0cd19
-]);
-
 function add64(v, a, b) {
   const al = v[a], ah = v[a + 1];
   const bl = v[b], bh = v[b + 1];
@@ -22,7 +15,7 @@ function add64(v, a, b) {
 // Optimized 64-bit Multiply-Accumulate for Argon2 without BigInt allocation
 function fBlaMka(v, a, b) {
   const al = v[a], ah = v[a + 1];
-  const bl = v[b], bh = v[b + 1];
+  const bl = v[b];
 
   const ah_b = (al >>> 16), al_b = al & 0xffff;
   const bh_b = (bl >>> 16), bl_b = bl & 0xffff;
@@ -129,7 +122,7 @@ export async function deriveArgon2id(password, salt, params = { timeCost: 1, mem
   h0Buffer.set(passBytes, off); off += passBytes.length;
   
   view.setUint32(off, saltBytes.length, true); off += 4;
-  h0Buffer.set(saltBytes, off); off += saltBytes.length;
+  h0Buffer.set(saltBytes, off);
   
   const h0 = await blake2bHash(h0Buffer, 64);
   

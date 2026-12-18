@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { AuthContext } from "./useAuth";
 import { api } from "../utils/api";
 import {
   deriveMasterKey,
@@ -8,13 +9,11 @@ import {
   generateSrpClientEphemeral,
   computeSrpClientProof,
   computeAuthVerifier,
-  decryptVault, 
-  generateSalt, 
-  encryptVault, 
+  decryptVault,
+  generateSalt,
+  encryptVault,
   encryptMasterKeyWithEmailRecovery
 } from "../utils/crypto";
-
-const AuthContext = createContext(null);
 
 function setCookie(name, value, maxAgeSeconds) {
   const secureFlag = window.location.protocol === "https:" ? "; Secure" : "";
@@ -62,7 +61,8 @@ export function AuthProvider({ children }) {
     if (token) {
       try {
         await api.logout(token);
-      } catch {
+      } catch (err) {
+        console.warn("Logout request failed:", err);
       }
     }
 
@@ -270,7 +270,7 @@ export function AuthProvider({ children }) {
 
       window.postMessage({ type: "SECUREPASS_VAULT_UPDATED" }, "*");
     } catch (err) {
-      throw new Error("Failed to synchronize vault: " + err.message);
+      throw new Error("Failed to synchronize vault: " + err.message, { cause: err });
     }
   }, [token, masterKey]);
 
@@ -397,7 +397,8 @@ export function AuthProvider({ children }) {
         if (token) {
           try {
             await api.createLog(token, event.data.action);
-          } catch {
+          } catch (err) {
+            console.warn("Failed to record extension log action:", err);
           }
         }
       }
@@ -435,8 +436,4 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
-}
-
-export function useAuth() {
-  return useContext(AuthContext);
 }

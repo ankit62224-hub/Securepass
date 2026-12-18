@@ -1,6 +1,7 @@
 import React from "react";
 import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from "react-router-dom";
-import { AuthProvider, useAuth } from "./context/AuthContext";
+import { AuthProvider } from "./context/AuthContext";
+import { useAuth } from "./context/useAuth";
 
 import Register from "./pages/Register";
 import Login from "./pages/Login";
@@ -11,17 +12,15 @@ import Admin from "./pages/Admin";
 function Navigation() {
   const { token, isLocked, logout, lock, user } = useAuth();
   const location = useLocation();
-  const [menuOpen, setMenuOpen] = React.useState(false);
+  const [openPathname, setOpenPathname] = React.useState(null);
+  const menuOpen = openPathname === location.pathname;
+  const setMenuOpen = (next) => setOpenPathname(next ? location.pathname : null);
   const menuRef = React.useRef(null);
-
-  React.useEffect(() => {
-    setMenuOpen(false);
-  }, [location.pathname]);
 
   React.useEffect(() => {
     const handleClickOutside = (e) => {
       if (menuRef.current && !menuRef.current.contains(e.target)) {
-        setMenuOpen(false);
+        setOpenPathname(null);
       }
     };
     document.addEventListener("mousedown", handleClickOutside);

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { useAuth } from "../context/AuthContext";
+import { useState, useEffect, useCallback } from "react";
+import { useAuth } from "../context/useAuth";
 import { api } from "../utils/api";
 
 export default function Admin() {
@@ -18,30 +18,58 @@ export default function Admin() {
 
   const [confirmModal, setConfirmModal] = useState(null);
 
+  const loadAdminData = useCallback(async () => {
+    const [statsRes, usersRes, logsRes] = await Promise.all([
+      api.getAdminStats(token),
+      api.getAdminUsers(token),
+      api.getAdminLogs(token)
+    ]);
+    setStats(statsRes);
+    setUsers(usersRes.users || []);
+    setLogs(logsRes.logs || []);
+  }, [token]);
+
   const fetchData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const [statsRes, usersRes, logsRes] = await Promise.all([
-        api.getAdminStats(token),
-        api.getAdminUsers(token),
-        api.getAdminLogs(token)
-      ]);
-      setStats(statsRes);
-      setUsers(usersRes.users || []);
-      setLogs(logsRes.logs || []);
+      await loadAdminData();
     } catch (err) {
       setError(err.message || "Failed to load administrative data");
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [loadAdminData]);
 
   useEffect(() => {
-    if (token) {
-      fetchData();
-    }
-  }, [token, fetchData]);
+    if (!token) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const [statsRes, usersRes, logsRes] = await Promise.all([
+          api.getAdminStats(token),
+          api.getAdminUsers(token),
+          api.getAdminLogs(token)
+        ]);
+        if (cancelled) return;
+        setStats(statsRes);
+        setUsers(usersRes.users || []);
+        setLogs(logsRes.logs || []);
+        setError("");
+      } catch (err) {
+        if (!cancelled) {
+          setError(err.message || "Failed to load administrative data");
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   const showNotification = (msg) => {
     setSuccessMsg(msg);
